@@ -61,6 +61,19 @@
         return types.includes('Files') ? 'copy' : 'none'
     }
 
+    // Stop the keep-alive audio as soon as the setting leaves 'sound', instead of waiting for a reload
+    $effect(() => {
+        if (DBState.db?.keepSessionAlive === 'sound' || !keepAliveAudio) {
+            return
+        }
+        keepAliveAudio.pause()
+        keepAliveAudio.currentTime = 0
+        keepingSessionAlive = false
+        if ('mediaSession' in navigator) {
+            navigator.mediaSession.metadata = null
+        }
+    })
+
     const markAppInternalDrag = (e:DragEvent) => {
         e.dataTransfer?.setData(RISU_APP_INTERNAL_DRAG_TYPE, 'true')
     }
