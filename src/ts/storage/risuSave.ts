@@ -1,4 +1,5 @@
 import { Packr, Unpackr, decode } from "msgpackr/index-no-eval";
+import { Sha256 } from "@aws-crypto/sha256-js";
 import * as fflate from "fflate";
 import { getDatabase, presetTemplate, type Database } from "./database.svelte";
 import localforage from "localforage";
@@ -11,7 +12,17 @@ import {
     exists,
     mkdir,
     readFile,
+    rename,
 } from "@tauri-apps/plugin-fs"
+import {
+    getRemoteChatPayloadName,
+    parseRemoteSaveFileName,
+    remoteSaveBackupSuffix,
+    remoteSaveChatPrefix,
+    remoteSaveCorruptMarker,
+    remoteSavePayloadExtension,
+    remoteSaveTempSuffix,
+} from "./remoteSaveCleanup"
 
 const packr = new Packr({
     useRecords:false
@@ -30,7 +41,11 @@ const disableRemoteSaving = () => {
         return true
     }
 }
-const checkedRemoteExistence = new Set<string>();
+/** remote chat files whose version from before this app session was already preserved (or did not exist) */
+const backedUpRemoteFiles = new Set<string>();
+/** remote payload names this app session has written (startup cleanup must not touch their temp files) */
+const writtenRemoteFiles = new Set<string>();
+let remotesDirReady = false;
 const magicHeader = new Uint8Array([0, 82, 73, 83, 85, 83, 65, 86, 69, 0, 7]); 
 const magicCompressedHeader = new Uint8Array([0, 82, 73, 83, 85, 83, 65, 86, 69, 0, 8]);
 const magicStreamCompressedHeader = new Uint8Array([0, 82, 73, 83, 85, 83, 65, 86, 69, 0, 9]);
@@ -92,7 +107,7 @@ export type toSaveType = {
     kv?: string[];
 }
 
-enum RisuSaveType {
+export enum RisuSaveType {
     CONFIG = 0,
     ROOT = 1,
     CHARACTER_WITH_CHAT = 2,
@@ -119,11 +134,48 @@ const KV_BLOCK_PREFIX = 'kv:'
  *   An object in `chats` is also not iterable for older clients, which makes them fail to load
  *   the save (and fall back to backups) instead of silently loading characters without chats.
  * - one CHAT block per chat, named `chat-<chaId>-<chatId>`, holding
- *   `{ "v": 1, "chaId": ..., "chatId": ..., "chat": {...} }`. The decoder only uses the payload.
+ *   `{ "v": 1, "chaId": ..., "chatId": ..., "chat": {...} }`. The decoder only uses the payload,
+ *   never the name (the name is ambiguous: `chat-a-b-c` may be chaId `a` or `a-b`).
+ * - the decoder detects the marker in CHARACTER_WITH_CHAT blocks too: a crash between writing a
+ *   remote character file and database.bin can leave an old pointer type in front of a new file.
+ *
+ * Together with remote saving (Tauri / Node server), the character block and every chat block are
+ * remote blocks, so each chat is its own file `remotes/chat-<chaId>-<chatId>.local.bin`:
+ * - only ids matching SAFE_REMOTE_ID (and short enough names) are used as file names; other
+ *   characters are saved as a single legacy remote block.
+ * - Tauri writes every remote file to `<file>.tmp` and renames it over the file. The Node server has
+ *   no rename, so files are written in place.
+ * - the first overwrite of a chat file in an app session keeps the previous version as `<file>.bak`.
+ *   A previous version that does not parse is moved to `<file>.corrupt-<time>` instead, so a good
+ *   `.bak` is never replaced by a broken file.
+ * - the decoder falls back to `.bak` when a chat file is missing or does not parse, and probes for the
+ *   files of listed chats that have no block in database.bin (the character's chat list is the source
+ *   of truth). The decoder never writes, renames or deletes files.
+ * - a read that fails (an error, not a missing file) is retried. A chat file that still cannot be read is
+ *   not replaced by its `.bak`: the chat becomes a placeholder that is never written, so the file keeps its
+ *   content and is read again on the next start. If the user changes the placeholder, the unread file is
+ *   kept as `<file>.corrupt-<time>` before it is replaced.
  */
 const SPLIT_CHATS_KEY = '__risuSplitChats'
-const CHAT_BLOCK_PREFIX = 'chat-'
+const CHAT_BLOCK_PREFIX = remoteSaveChatPrefix
 const MAX_BLOCK_NAME_BYTES = 255
+/** ids that may be part of a remote file name */
+const SAFE_REMOTE_ID = /^[A-Za-z0-9_-]+$/
+/** longest chat block name stored as a remote file on Tauri */
+const MAX_REMOTE_CHAT_NAME_BYTES = 200
+/**
+ * The Node server stores each key as one hex encoded file name (2 bytes per byte, at most 255), and the
+ * longest key is `remotes/<name>.local.bin.corrupt-<13 digits>` (40 bytes besides the name).
+ */
+const MAX_REMOTE_CHAT_NAME_BYTES_NODE = 87
+const REMOTE_READ_CONCURRENCY = 16
+/** waits before each retry of a remote file read that failed (not of a missing file); tests shorten them */
+export const remoteReadRetry = { delaysMs: [200, 1000] }
+/**
+ * remoteHashes value of a remote file that could not be read: its content is unknown, so it is never
+ * written with the placeholder that stands in for it (see RisuSaveEncoder.encodeRemoteBlock)
+ */
+export const UNREAD_REMOTE_FILE = 'unread'
 const RESERVED_BLOCK_NAMES = new Set(['root', 'preset', 'modules', 'loadouts', 'plugins', 'pluginStorage', 'config'])
 
 type ChatBlockPayload = {
@@ -138,7 +190,274 @@ function utf8Length(str:string){
 }
 
 function chatBlockName(chaId:string, chatId:string){
-    return `${CHAT_BLOCK_PREFIX}${chaId}-${chatId}`
+    return getRemoteChatPayloadName(chaId, chatId)
+}
+
+function remoteFilePath(name:string){
+    return `remotes/${name}${remoteSavePayloadExtension}`
+}
+
+function maxRemoteChatNameBytes(){
+    return isTauri ? MAX_REMOTE_CHAT_NAME_BYTES : MAX_REMOTE_CHAT_NAME_BYTES_NODE
+}
+
+/** true if the chat of a character may be stored as (and probed for as) its own remote file */
+function isSafeRemoteChat(chaId:string, chatId:string){
+    return SAFE_REMOTE_ID.test(chaId) &&
+        SAFE_REMOTE_ID.test(chatId) &&
+        utf8Length(chatBlockName(chaId, chatId)) <= maxRemoteChatNameBytes()
+}
+
+/**
+ * true if the text is a chat file the decoder can load. Valid JSON alone is not enough: a file that parses but
+ * holds no chat must still fall back to its `.bak`, and must not replace that `.bak`.
+ */
+function isChatPayloadText(text:string){
+    try {
+        return parseChatPayload(text) !== null
+    } catch (error) {
+        return false
+    }
+}
+
+function toBytes(data:Uint8Array|ArrayBuffer){
+    return data instanceof Uint8Array ? data : new Uint8Array(data)
+}
+
+/**
+ * SHA-256 of the bytes as hex. Web Crypto is missing in insecure contexts (plain HTTP on a LAN address),
+ * so the JS implementation is used there.
+ */
+export async function sha256Hex(data:Uint8Array):Promise<string>{
+    let digest:Uint8Array
+    const subtle = globalThis.crypto?.subtle
+    if(subtle){
+        digest = new Uint8Array(await subtle.digest('SHA-256', data as BufferSource))
+    }
+    else{
+        const hash = new Sha256()
+        hash.update(data)
+        digest = await hash.digest()
+    }
+    let hex = ''
+    for(const byte of digest){
+        hex += byte.toString(16).padStart(2, '0')
+    }
+    return hex
+}
+
+/** runs at most `limit` tasks at once; results keep the order of the calls that created them */
+function createLimiter(limit:number){
+    let active = 0
+    const queue:(() => void)[] = []
+    return <T>(task:() => Promise<T>):Promise<T> => {
+        return new Promise<T>((resolve, reject) => {
+            const run = () => {
+                active++
+                task().then(resolve, reject).finally(() => {
+                    active--
+                    queue.shift()?.()
+                })
+            }
+            if(active < limit){
+                run()
+            }
+            else{
+                queue.push(run)
+            }
+        })
+    }
+}
+
+/**
+ * True if a file in `remotes/` (name without the folder) belongs to a payload this app session writes.
+ * Startup cleanup uses this to leave temp files of writes that may be in progress alone.
+ */
+export function isRemoteSaveFileInUse(fileName:string){
+    const { payloadName } = parseRemoteSaveFileName(fileName)
+    return payloadName !== null && writtenRemoteFiles.has(payloadName)
+}
+
+/** forgets the per-session remote file state, as if the app was restarted (tests) */
+export function resetRemoteSaveSession(){
+    backedUpRemoteFiles.clear()
+    writtenRemoteFiles.clear()
+    remotesDirReady = false
+}
+
+async function ensureRemotesDir(){
+    if(remotesDirReady){
+        return
+    }
+    if(!(await exists('remotes', { baseDir: BaseDirectory.AppData }))){
+        await mkdir('remotes', { recursive: true, baseDir: BaseDirectory.AppData });
+    }
+    remotesDirReady = true
+}
+
+/**
+ * Keeps the version of a chat file from before this app session: as `.bak` if it holds a chat,
+ * otherwise as `.corrupt-<time>` (an existing `.bak` is left alone then).
+ * Tauri moves the file away; the caller renames the new file in right after.
+ */
+async function preserveRemoteFile(fileName:string){
+    if(isTauri){
+        if(!(await exists(fileName, { baseDir: BaseDirectory.AppData }))){
+            return
+        }
+        const previous = await readFile(fileName, { baseDir: BaseDirectory.AppData })
+        const target = isChatPayloadText(new TextDecoder().decode(previous))
+            ? fileName + remoteSaveBackupSuffix
+            : `${fileName}${remoteSaveCorruptMarker}${Date.now()}`
+        await rename(fileName, target, { oldPathBaseDir: BaseDirectory.AppData, newPathBaseDir: BaseDirectory.AppData })
+        return
+    }
+    const previous = await forageStorage.getItem(fileName)
+    if(!previous){
+        return
+    }
+    const bytes = toBytes(previous)
+    if(isChatPayloadText(new TextDecoder().decode(bytes))){
+        await forageStorage.setItem(fileName + remoteSaveBackupSuffix, bytes)
+    }
+    else{
+        await forageStorage.setItem(`${fileName}${remoteSaveCorruptMarker}${Date.now()}`, bytes)
+    }
+}
+
+/**
+ * Keeps a file the decoder could not read as `<file>.corrupt-<time>` (never deleted automatically), without
+ * parsing it. Throws if that fails: the file must not be replaced then.
+ */
+async function keepUnreadRemoteFile(fileName:string){
+    const target = `${fileName}${remoteSaveCorruptMarker}${Date.now()}`
+    if(isTauri){
+        if(await exists(fileName, { baseDir: BaseDirectory.AppData })){
+            await rename(fileName, target, { oldPathBaseDir: BaseDirectory.AppData, newPathBaseDir: BaseDirectory.AppData })
+        }
+        return
+    }
+    const previous = await forageStorage.getItem(fileName)
+    if(previous){
+        await forageStorage.setItem(target, toBytes(previous))
+    }
+}
+
+/**
+ * Writes a remote block file (atomically on Tauri).
+ * - 'session': keeps the version from before this app session (chat files)
+ * - 'unread': keeps the file the decoder could not read, and fails if it cannot
+ */
+async function writeRemoteFile(name:string, data:Uint8Array, keep:'session'|'unread'|'none'){
+    const fileName = remoteFilePath(name)
+    writtenRemoteFiles.add(name)
+    const backup = keep === 'session' && !backedUpRemoteFiles.has(name)
+    if(isTauri){
+        await ensureRemotesDir()
+        const tempName = fileName + remoteSaveTempSuffix
+        await writeFile(tempName, data, { baseDir: BaseDirectory.AppData })
+        if(keep === 'unread'){
+            await keepUnreadRemoteFile(fileName)
+            backedUpRemoteFiles.add(name)
+        }
+        if(backup){
+            try {
+                await preserveRemoteFile(fileName)
+                backedUpRemoteFiles.add(name)
+            } catch (error) {
+                console.warn(`Could not keep the previous version of ${fileName}:`, error)
+            }
+        }
+        try {
+            await rename(tempName, fileName, { oldPathBaseDir: BaseDirectory.AppData, newPathBaseDir: BaseDirectory.AppData })
+        } catch (error) {
+            console.warn(`Could not move ${tempName} into place, writing ${fileName} directly:`, error)
+            await writeFile(fileName, data, { baseDir: BaseDirectory.AppData })
+        }
+        return
+    }
+    if(keep === 'unread'){
+        await keepUnreadRemoteFile(fileName)
+        backedUpRemoteFiles.add(name)
+    }
+    if(backup){
+        try {
+            await preserveRemoteFile(fileName)
+            backedUpRemoteFiles.add(name)
+        } catch (error) {
+            console.warn(`Could not keep the previous version of ${fileName}:`, error)
+        }
+    }
+    await forageStorage.setItem(fileName, data)
+}
+
+/** reads a remote file once: null if it does not exist, throws if it could not be read */
+async function readRemoteFileOnce(fileName:string):Promise<Uint8Array|null>{
+    if(isTauri){
+        if(await exists(fileName, { baseDir: BaseDirectory.AppData })){
+            return await readFile(fileName, { baseDir: BaseDirectory.AppData })
+        }
+        return null
+    }
+    const stored = await forageStorage.getItem(fileName)
+    return stored ? toBytes(stored) : null
+}
+
+/** reads a remote file: null if it does not exist. A failed read is retried, then the error is thrown. */
+async function readRemoteFile(fileName:string):Promise<Uint8Array|null>{
+    for(let attempt = 0; ; attempt++){
+        try {
+            return await readRemoteFileOnce(fileName)
+        } catch (error) {
+            if(attempt >= remoteReadRetry.delaysMs.length){
+                throw error
+            }
+            console.warn(`Could not read remote file ${fileName}, retrying:`, error)
+            await new Promise((resolve) => setTimeout(resolve, remoteReadRetry.delaysMs[attempt]))
+        }
+    }
+}
+
+type RemotePayload = {
+    text: string
+    /** SHA-256 of the file's bytes, only when the content came from the file itself (not from its `.bak`) */
+    hash: string|null
+}
+
+/**
+ * Reads the content of a remote block file. With `withBackup` (chat files), a missing file or one that
+ * holds no chat falls back to its `.bak`. 'unreadable': the file (or the `.bak` it needed) may hold data but could
+ * not be read, so its content is unknown; a `.bak` is not used in place of a file that could not be read.
+ * Never throws, never writes.
+ */
+async function readRemotePayload(name:string, withBackup:boolean):Promise<RemotePayload|'missing'|'unreadable'>{
+    const fileName = remoteFilePath(name)
+    try {
+        const main = await readRemoteFile(fileName)
+        if(main){
+            const text = new TextDecoder().decode(main)
+            if(!withBackup || isChatPayloadText(text)){
+                return { text, hash: await sha256Hex(main) }
+            }
+            console.warn(`Remote file ${fileName} is corrupt, trying its backup.`)
+        }
+        if(!withBackup){
+            return 'missing'
+        }
+        const backup = await readRemoteFile(fileName + remoteSaveBackupSuffix)
+        if(backup){
+            const text = new TextDecoder().decode(backup)
+            if(isChatPayloadText(text)){
+                console.warn(`Loading ${fileName} from its backup.`)
+                //the file itself still holds other bytes: no hash, so the next save writes it again
+                return { text, hash: null }
+            }
+        }
+        return 'missing'
+    } catch (error) {
+        console.error(`Could not read remote block ${name}, leaving its file as it is:`, error)
+        return 'unreadable'
+    }
 }
 
 /** returns the recorded chat order of a split character, or null if the character holds its chats itself */
@@ -153,10 +472,47 @@ function getSplitChatIds(character:any):string[]|null{
     return chats.ids.filter((id:unknown) => typeof id === 'string')
 }
 
+const CHAT_PLACEHOLDER_NAME = 'Chat (failed to load)'
+
+function unreadChatPlaceholderText(chatId:string){
+    return `[Chat data could not be read. Chat ID: ${chatId}. Its file was left as it is; restart the app to load it again.]`
+}
+
+/** stands in for a chat whose file could not be read; never written while it is unchanged */
+function makeUnreadChatPlaceholder(chatId:string){
+    return {
+        id: chatId,
+        name: CHAT_PLACEHOLDER_NAME,
+        note: '',
+        localLore: [],
+        message: [{
+            time: Date.now(),
+            data: unreadChatPlaceholderText(chatId),
+            role: 'char'
+        }]
+    }
+}
+
+/** true if the chat is the placeholder of an unread chat file and the user did not change its name or messages */
+function isUnchangedUnreadPlaceholder(chat:any, chatId:string){
+    return chat?.name === CHAT_PLACEHOLDER_NAME &&
+        Array.isArray(chat.message) &&
+        chat.message.length === 1 &&
+        chat.message[0]?.data === unreadChatPlaceholderText(chatId)
+}
+
+/**
+ * true if the chat stands in for a chat file that could not be read, unchanged. Such a chat must stay in the
+ * database as it is (not be moved to cold storage), so its file is loaded again on the next start.
+ */
+export function isUnreadChatPlaceholder(chat:any){
+    return typeof chat?.id === 'string' && isUnchangedUnreadPlaceholder(chat, chat.id)
+}
+
 function makeMissingChatPlaceholder(chatId:string){
     return {
         id: chatId,
-        name: 'Chat (failed to load)',
+        name: CHAT_PLACEHOLDER_NAME,
         note: '',
         localLore: [],
         message: [{
@@ -183,7 +539,8 @@ type EncodeBlockArg = {
     type:RisuSaveType
     name:string
     cache?:boolean
-    skipRemoteSaving?:boolean
+    /** the block is the unchanged placeholder of a chat whose remote file could not be read */
+    unreadPlaceholder?:boolean
 }
 
 type EncodeBlockOption = {
@@ -210,6 +567,20 @@ export class RisuSaveEncoder {
     private chatBlockOwner: Map<string, string> = new Map();
     /** names of dropped chat blocks whose block cache entry is not removed yet */
     private staleChatCache: Set<string> = new Set();
+    /**
+     * remote block name -> SHA-256 of the bytes its file is known to hold: read by the decoder or written by this
+     * encoder. A remote block whose encoded bytes have the same hash is not written again. Entries of dropped blocks
+     * are removed, and an entry is removed before its file is written (a failed write leaves none).
+     * UNREAD_REMOTE_FILE marks a file the decoder could not read; it stays until the file is replaced.
+     */
+    private remoteHashes: Map<string, string> = new Map();
+    /**
+     * remote blocks of characters whose file could not be read, and the chat blocks of those characters:
+     * block name -> block type. Their pointers are kept in the save as they were, so the files are loaded again
+     * on the next start instead of being dropped with a character that is not in the database. A name is
+     * released once a block of the database uses it.
+     */
+    private preservedRemoteBlocks: Map<string, RisuSaveType> = new Map();
     /** chaIds this encoder holds a character block for (block name = chaId) */
     private characterBlocks: Set<string> = new Set();
     /** chaIds that were used by more than one character in the last encode (they share one legacy block) */
@@ -221,18 +592,81 @@ export class RisuSaveEncoder {
         this.splitChats = options.splitChats ?? false;
     }
 
+    /**
+     * Encodes every block. `remoteHashes` are the hashes of the remote files as they were loaded (decodeRisuSave)
+     * or as the encoder this one replaces knew them (getRemoteFileState): a file that already holds the encoded
+     * bytes is not written again, and an unread file is not replaced by its placeholder. The comparison is by
+     * content, so it holds across a change of the split chat setting. Without them every remote file is written.
+     * `preservedRemoteBlocks` are the pointers of unread characters to keep (DecodedRisuSave.preservedRemoteBlocks).
+     */
     async init(data:Database,arg:{
         compression?: boolean,
-        skipRemoteSavingOnCharacters?: boolean,
-        kv?: SaveKVSource | null
+        kv?: SaveKVSource | null,
+        remoteHashes?: ReadonlyMap<string, string> | null,
+        preservedRemoteBlocks?: ReadonlyMap<string, RisuSaveType> | null
     } = {}){
         const {
             compression = false,
-            skipRemoteSavingOnCharacters = true,
-            kv = null
+            kv = null,
+            remoteHashes = null,
+            preservedRemoteBlocks = null
         } = arg;
         this.compression = compression;
         this.kv = kv;
+        this.remoteHashes = new Map(remoteHashes ?? []);
+        this.preservedRemoteBlocks = new Map(preservedRemoteBlocks ?? []);
+        await this.encodeAll(data);
+        await this.addPreservedRemoteBlocks();
+        //hashes of files no block points to (unlisted or discarded chats, deleted characters) are dropped: startup
+        //cleanup may delete those files, and a block of that name created later must be written
+        for(const name of [...this.remoteHashes.keys()]){
+            if(this.blocks[name] === undefined){
+                this.remoteHashes.delete(name);
+            }
+        }
+    }
+
+    /**
+     * What this encoder knows about the remote files, for the encoder that replaces it (a full rebuild).
+     * `trustHashes`: false if this encoder did not write remote files (remote saving was off), so the files may
+     * not hold what the hashes say anymore; only the marks of unread files are handed on then.
+     */
+    getRemoteFileState(trustHashes:boolean){
+        const remoteHashes = new Map<string, string>();
+        for(const [name, hash] of this.remoteHashes){
+            if(trustHashes || hash === UNREAD_REMOTE_FILE){
+                remoteHashes.set(name, hash);
+            }
+        }
+        return {
+            remoteHashes,
+            preservedRemoteBlocks: new Map(this.preservedRemoteBlocks)
+        };
+    }
+
+    /** adds the pointer blocks of preserved remote blocks whose name no block of the database uses */
+    private async addPreservedRemoteBlocks(){
+        for(const [name, type] of [...this.preservedRemoteBlocks]){
+            if(this.blocks[name] !== undefined){
+                this.preservedRemoteBlocks.delete(name);
+                continue;
+            }
+            this.blocks[name] = await this.encodeRemotePointer(name, type);
+        }
+    }
+
+    /** releases preserved names that a character or chat block of the database uses now (it replaced the pointer) */
+    private releasePreservedRemoteBlocks(){
+        for(const name of [...this.preservedRemoteBlocks.keys()]){
+            if(this.characterBlocks.has(name) || this.chatBlockOwner.has(name)){
+                this.preservedRemoteBlocks.delete(name);
+            }
+        }
+    }
+
+    private async encodeAll(data:Database){
+        const compression = this.compression;
+        const kv = this.kv;
         let obj:Record<any,any> = {}
         let keys = Object.keys(data)
         for(const key of keys){
@@ -279,7 +713,7 @@ export class RisuSaveEncoder {
         const context = this.makeCharacterContext(data);
         this.removeDeletedCharacters(context);
         for( const character of data.characters ?? []) {
-            await this.encodeCharacter(character, context, 'all', skipRemoteSavingOnCharacters);
+            await this.encodeCharacter(character, context, 'all');
         }
         this.duplicateChaIds = context.duplicateChaIds;
         for(const ns of kv?.namespaces() ?? []){
@@ -345,6 +779,7 @@ export class RisuSaveEncoder {
             }
         }
         this.duplicateChaIds = context.duplicateChaIds;
+        this.releasePreservedRemoteBlocks();
 
         if(toSave.botPreset){
             this.blocks['preset'] = await this.encodeBlock({
@@ -471,8 +906,9 @@ export class RisuSaveEncoder {
         if(utf8Length(chaId) > MAX_BLOCK_NAME_BYTES || !Array.isArray(character.chats)){
             return null;
         }
-        //remote characters are kept in the legacy format for now
-        if(this.shouldEncodeRemote({ remote: 'prefer' })){
+        //with remote saving every block becomes a file named after it
+        const remote = this.shouldEncodeRemote({ remote: 'prefer' });
+        if(remote && !SAFE_REMOTE_ID.test(chaId)){
             return null;
         }
         const chatIds:string[] = [];
@@ -495,6 +931,9 @@ export class RisuSaveEncoder {
             ){
                 return null;
             }
+            if(remote && !isSafeRemoteChat(chaId, chatId)){
+                return null;
+            }
             const owner = this.chatBlockOwner.get(name);
             if(owner !== undefined ? owner !== chaId : this.blocks[name] !== undefined){
                 return null;
@@ -502,7 +941,7 @@ export class RisuSaveEncoder {
             chatIds.push(chatId);
             names.push(name);
         }
-        return { chaId, chatIds, names, chats };
+        return { chaId, chatIds, names, chats, remote };
     }
 
     /** character JSON with `chats` replaced by the split marker and chat order, keeping the key order */
@@ -518,15 +957,14 @@ export class RisuSaveEncoder {
      * Encodes a character either as split blocks or as a single legacy block, and removes blocks it no longer needs.
      * Blocks are only replaced after everything was encoded, so a failure leaves the previous blocks in place.
      */
-    private async encodeCharacter(character:Database['characters'][number], context:CharacterEncodeContext, dirty:DirtyChats, skipRemoteSaving?:boolean){
+    private async encodeCharacter(character:Database['characters'][number], context:CharacterEncodeContext, dirty:DirtyChats){
         const plan = this.planSplitCharacter(character, context);
         if(!plan){
             const block = await this.encodeBlock({
                 compression: this.compression,
                 data: JSON.stringify(character),
                 type: RisuSaveType.CHARACTER_WITH_CHAT,
-                name: character.chaId,
-                skipRemoteSaving
+                name: character.chaId
             }, {
                 remote: 'prefer'
             });
@@ -537,6 +975,8 @@ export class RisuSaveEncoder {
         }
 
         const { chaId, chatIds, names, chats } = plan;
+        //the names were checked for remote use only if the plan said so; do not re-evaluate the setting here
+        const blockOption:EncodeBlockOption = { remote: plan.remote ? 'force' : 'none' };
         const previous = this.splitChatBlocks.get(chaId);
         const encodedChats:[string, Uint8Array][] = [];
         for(let i = 0; i < chatIds.length; i++){
@@ -558,19 +998,17 @@ export class RisuSaveEncoder {
                 compression: this.compression,
                 data: JSON.stringify(payload),
                 type: RisuSaveType.CHAT,
-                name
-            }, {
-                remote: 'none'
-            })]);
+                name,
+                unreadPlaceholder: isUnchangedUnreadPlaceholder(chats[i], chatIds[i])
+            }, blockOption)]);
         }
+        //a remote character file that did not change is not written again (its hash matches)
         const characterBlock = await this.encodeBlock({
             compression: this.compression,
             data: this.serializeSplitCharacter(character, chatIds),
             type: RisuSaveType.CHARACTER_WITHOUT_CHAT,
             name: chaId
-        }, {
-            remote: 'none'
-        });
+        }, blockOption);
 
         //commit
         this.blocks[chaId] = characterBlock;
@@ -587,6 +1025,7 @@ export class RisuSaveEncoder {
         for(const name of previous?.values() ?? []){
             if(!currentNames.has(name) && this.chatBlockOwner.get(name) === chaId){
                 delete this.blocks[name];
+                this.remoteHashes.delete(name);
                 this.chatBlockOwner.delete(name);
                 this.staleChatCache.add(name);
             }
@@ -603,6 +1042,7 @@ export class RisuSaveEncoder {
         for(const name of previous.values()){
             if(this.chatBlockOwner.get(name) === chaId){
                 delete this.blocks[name];
+                this.remoteHashes.delete(name);
                 this.chatBlockOwner.delete(name);
                 this.staleChatCache.add(name);
             }
@@ -655,6 +1095,7 @@ export class RisuSaveEncoder {
                 !(typeof chaId === 'string' && chaId.startsWith(KV_BLOCK_PREFIX))
             ){
                 delete this.blocks[chaId];
+                this.remoteHashes.delete(chaId);
             }
             this.characterBlocks.delete(chaId);
             this.removeChatBlocks(chaId);
@@ -678,6 +1119,7 @@ export class RisuSaveEncoder {
             if(this.chatBlockOwner.get(chaId) === owner){
                 //owner is not in the database anymore; drop only the colliding block
                 delete this.blocks[chaId];
+                this.remoteHashes.delete(chaId);
                 this.chatBlockOwner.delete(chaId);
                 for(const [chatId, name] of this.splitChatBlocks.get(owner) ?? []){
                     if(name === chaId){
@@ -745,49 +1187,42 @@ export class RisuSaveEncoder {
         return buf;
     }
 
+    /** writes the block to its remote file (unless the file already holds these bytes) and returns the pointer block */
     async encodeRemoteBlock(arg:EncodeBlockArg){
-        console.log(`Encoding remote block: ${arg.name}`);
         const encoded = new TextEncoder().encode(arg.data);
-        const fileName = `remotes/${arg.name}.local.bin`
-
-        if(arg.skipRemoteSaving && checkedRemoteExistence.has(arg.name) === false){
-            let fileExists = false;
-            if(isTauri){
-                fileExists = await exists(fileName, { baseDir: BaseDirectory.AppData });
-            }
-            else{
-                const stored = await forageStorage.keys();
-                if(stored.includes(fileName)){
-                    fileExists = true;
-                }
-            }
-            if(!fileExists){
-                console.log(`Remote file ${fileName} does not exist, disabling skipRemoteSaving for this block.`);
-                arg.skipRemoteSaving = false;
-            }
-            checkedRemoteExistence.add(arg.name);
+        const hash = await sha256Hex(encoded);
+        const known = this.remoteHashes.get(arg.name);
+        if(arg.unreadPlaceholder){
+            //the placeholder of an unread file is never written, whatever this encoder knows about the file:
+            //the file keeps its content for the next start
         }
-
-        if(!arg.skipRemoteSaving){
-            if(isTauri){
-                if(!(await exists('remotes', { baseDir: BaseDirectory.AppData }))){
-                    await mkdir('remotes', { recursive: true, baseDir: BaseDirectory.AppData });
-                }
-                await writeFile(fileName, encoded!, { baseDir: BaseDirectory.AppData });
-            }
-            else{
-                await forageStorage.setItem(fileName, encoded);
-            }
+        else if(known === UNREAD_REMOTE_FILE){
+            //a changed placeholder is written, after the unread file was kept as a copy (the mark stays until then)
+            console.log(`Replacing unread remote block: ${arg.name}`);
+            await writeRemoteFile(arg.name, encoded, 'unread');
+            this.remoteHashes.set(arg.name, hash);
         }
-        return await this.encodeBlock({
+        else if(known !== hash){
+            console.log(`Writing remote block: ${arg.name}`);
+            //what the file holds is unknown until the write completed
+            this.remoteHashes.delete(arg.name);
+            await writeRemoteFile(arg.name, encoded, arg.type === RisuSaveType.CHAT ? 'session' : 'none');
+            this.remoteHashes.set(arg.name, hash);
+        }
+        return await this.encodeRemotePointer(arg.name, arg.type);
+    }
+
+    /** the block that points to the remote file of a block */
+    private async encodeRemotePointer(name:string, type:RisuSaveType){
+        return await this.encodeRawBlock({
             compression: false,
             data: JSON.stringify({
                 v: 1,
-                type: arg.type,
-                name: arg.name,
+                type,
+                name,
             }),
             type: RisuSaveType.REMOTE,
-            name: arg.name
+            name
         });
     }
 }
@@ -805,6 +1240,11 @@ export class RisuSaveDecoder {
         //@ts-expect-error Database has required fields, but we initialize empty and populate incrementally during decode
         let db:Database = {}
         const kv: SaveKVData = {}
+        const remoteHashes = new Map<string, string>();
+        /** chaId -> pointer type of character files that could not be read */
+        const unreadCharacters = new Map<string, RisuSaveType>();
+        /** names of the chat files database.bin points to */
+        const remoteChatNames = new Set<string>();
         const loadedBlocks = new Set<string>();
         while (offset < data.length) {
             try {
@@ -849,6 +1289,23 @@ export class RisuSaveDecoder {
             }
         }
         console.log('blocks',this.blocks)
+        //remote files are read ahead with bounded concurrency; their blocks are still appended in pointer order
+        const limitRemoteRead = createLimiter(REMOTE_READ_CONCURRENCY)
+        const remoteReads = new Map<object, ReturnType<typeof readRemotePayload>>()
+        for(const block of this.blocks){
+            if(block.type !== RisuSaveType.REMOTE){
+                continue
+            }
+            try {
+                const remoteInfo = JSON.parse(block.content)
+                if(typeof remoteInfo?.name === 'string'){
+                    const withBackup = remoteInfo.type === RisuSaveType.CHAT
+                    remoteReads.set(block, limitRemoteRead(() => readRemotePayload(remoteInfo.name, withBackup)))
+                }
+            } catch (error) {
+                //reported when the block is processed
+            }
+        }
         let directory: string[] = []
         /** characters saved with CHARACTER_WITHOUT_CHAT + CHAT blocks, in block order */
         const splitCharacters: { character: any, chatIds: string[] }[] = []
@@ -898,8 +1355,9 @@ export class RisuSaveDecoder {
                     case RisuSaveType.CHARACTER_WITHOUT_CHAT:{
                         db.characters ??= [];
                         const character = JSON.parse(this.blocks[key].content);
-                        //a CHARACTER_WITHOUT_CHAT block with a chats array is a legacy full character
-                        const chatIds = this.blocks[key].type === RisuSaveType.CHARACTER_WITHOUT_CHAT ? getSplitChatIds(character) : null;
+                        //a block with a chats array is a full character. The marker is accepted in both types:
+                        //a crash between writing a remote character file and database.bin can leave the old pointer type
+                        const chatIds = getSplitChatIds(character);
                         if(chatIds){
                             //chats are attached after all blocks are read
                             character.chats = [];
@@ -909,11 +1367,8 @@ export class RisuSaveDecoder {
                         break
                     }
                     case RisuSaveType.CHAT:{
-                        const payload:ChatBlockPayload = JSON.parse(this.blocks[key].content);
-                        if(
-                            !payload || typeof payload.chaId !== 'string' || typeof payload.chatId !== 'string' ||
-                            !payload.chat || typeof payload.chat !== 'object' || Array.isArray(payload.chat)
-                        ){
+                        const payload = parseChatPayload(this.blocks[key].content);
+                        if(!payload){
                             console.warn(`Invalid chat block ${this.blocks[key].name}, ignoring.`);
                             break;
                         }
@@ -957,36 +1412,40 @@ export class RisuSaveDecoder {
                             type:RisuSaveType
                             name:string
                         } = JSON.parse(this.blocks[key].content);
-                        const fileName = `remotes/${remoteInfo.name}.local.bin`
-                        let remoteData:Uint8Array|null = null
-                        if(isTauri){
-                            try {
-                                if(await exists(fileName, { baseDir: BaseDirectory.AppData })){
-                                    remoteData = await readFile(fileName, { baseDir: BaseDirectory.AppData });
-                                }
-                            } catch (error) {
-                                console.error(`Error reading remote file ${fileName} in Tauri:`, error);
-                            }
+                        const fileName = remoteFilePath(remoteInfo.name)
+                        if(remoteInfo.type === RisuSaveType.CHAT){
+                            remoteChatNames.add(remoteInfo.name);
                         }
-                        else{
-                            const stored = await forageStorage.getItem(fileName);
-                            if(stored){
-                                remoteData = stored as Uint8Array;
+                        //blocks loaded from the block cache were not read ahead
+                        const decoded = await (
+                            remoteReads.get(this.blocks[key]) ??
+                            readRemotePayload(remoteInfo.name, remoteInfo.type === RisuSaveType.CHAT)
+                        )
+                        if(decoded === 'unreadable'){
+                            remoteHashes.set(remoteInfo.name, UNREAD_REMOTE_FILE);
+                            if(
+                                remoteInfo.type === RisuSaveType.CHARACTER_WITH_CHAT ||
+                                remoteInfo.type === RisuSaveType.CHARACTER_WITHOUT_CHAT
+                            ){
+                                console.error(`Character file ${fileName} could not be read. The character is left out until the next start; its file was left as it is.`);
+                                unreadCharacters.set(remoteInfo.name, remoteInfo.type);
                             }
+                            break;
                         }
-
-                        if(!remoteData){
+                        if(decoded === 'missing'){
                             console.warn(`Remote file ${fileName} not found.`);
                             break;
                         }
-                        const decoded = new TextDecoder().decode(remoteData)
+                        if(decoded.hash !== null){
+                            remoteHashes.set(remoteInfo.name, decoded.hash);
+                        }
 
-                        //add to blocks for further processing
+                        //add to blocks for further processing (this loop also visits blocks appended here)
                         this.blocks.push({
                             name: remoteInfo.name,
                             type: remoteInfo.type,
                             compression: false,
-                            content: decoded
+                            content: decoded.text
                         });
                         break;
                     }
@@ -1010,25 +1469,131 @@ export class RisuSaveDecoder {
                 }
             }
         }
-        attachSplitChats(db, splitCharacters, chatRecords)
+        const preservedRemoteBlocks = findUnreadCharacterBlocks(db, unreadCharacters, remoteChatNames, chatRecords)
+        await attachSplitChats(db, splitCharacters, chatRecords, {
+            probeRemote: isTauri || isNodeServer,
+            limit: limitRemoteRead,
+            remoteHashes
+        })
         //to fix botpreset bugs
         if(!Array.isArray(db.botPresets) || db.botPresets.length === 0){
             db.botPresets = [presetTemplate]
             db.botPresetsId = 0
         }
         console.log('Decoded RisuSave data', db);
-        return { database: db, kv };
+        return { database: db, kv, remoteHashes, preservedRemoteBlocks };
+    }
+}
+
+/**
+ * The remote blocks to keep for characters whose file could not be read: the character's pointer, and the pointers
+ * of its chat files (by the chaId of the chats that were read, by name for the chats that could not be read).
+ * A character that was loaded anyway (another block with its chaId) needs none.
+ */
+function findUnreadCharacterBlocks(db:Database, unreadCharacters:Map<string, RisuSaveType>, remoteChatNames:Set<string>, chatRecords:ChatBlockPayload[]){
+    const preserved = new Map<string, RisuSaveType>()
+    const loaded = new Set((db.characters ?? []).map((c) => c?.chaId))
+    const unread = [...unreadCharacters.keys()].filter((chaId) => !loaded.has(chaId))
+    if(unread.length === 0){
+        return preserved
+    }
+    const unreadSet = new Set(unread)
+    for(const chaId of unread){
+        preserved.set(chaId, unreadCharacters.get(chaId))
+    }
+    const readChatOwners = new Map<string, string>()
+    for(const record of chatRecords){
+        readChatOwners.set(chatBlockName(record.chaId, record.chatId), record.chaId)
+    }
+    for(const name of remoteChatNames){
+        const owner = readChatOwners.get(name)
+        const belongs = owner !== undefined
+            ? unreadSet.has(owner)
+            : unread.some((chaId) => name.startsWith(chatBlockName(chaId, '')))
+        if(belongs){
+            preserved.set(name, RisuSaveType.CHAT)
+        }
+    }
+    return preserved
+}
+
+function parseChatPayload(content:string):ChatBlockPayload|null{
+    const payload:ChatBlockPayload = JSON.parse(content)
+    if(
+        !payload || typeof payload.chaId !== 'string' || typeof payload.chatId !== 'string' ||
+        !payload.chat || typeof payload.chat !== 'object' || Array.isArray(payload.chat)
+    ){
+        return null
+    }
+    return payload
+}
+
+/**
+ * Reads the remote files of listed chats that have no decoded block (their pointer may be missing
+ * from database.bin after a crash). Only payloads of exactly that chat are accepted.
+ */
+async function probeRemoteChats(splitCharacters:{ character: any, chatIds: string[] }[], chatRecords:ChatBlockPayload[], limit:ReturnType<typeof createLimiter>, remoteHashes:Map<string, string>){
+    const known = new Set(chatRecords.map((r) => JSON.stringify([r.chaId, r.chatId])))
+    const probes:{ chaId:string, chatId:string }[] = []
+    for(const { character, chatIds } of splitCharacters){
+        const chaId = character?.chaId
+        if(typeof chaId !== 'string'){
+            continue
+        }
+        for(const chatId of chatIds){
+            const key = JSON.stringify([chaId, chatId])
+            //a file that could not be read was already retried
+            if(known.has(key) || !isSafeRemoteChat(chaId, chatId) ||
+                remoteHashes.get(chatBlockName(chaId, chatId)) === UNREAD_REMOTE_FILE){
+                continue
+            }
+            known.add(key)
+            probes.push({ chaId, chatId })
+        }
+    }
+    const results = await Promise.all(probes.map(({ chaId, chatId }) => limit(() => readRemotePayload(chatBlockName(chaId, chatId), true))))
+    for(let i = 0; i < probes.length; i++){
+        const result = results[i]
+        const name = chatBlockName(probes[i].chaId, probes[i].chatId)
+        if(result === 'unreadable'){
+            remoteHashes.set(name, UNREAD_REMOTE_FILE)
+            continue
+        }
+        if(result === 'missing'){
+            continue
+        }
+        try {
+            const payload = parseChatPayload(result.text)
+            if(payload && payload.chaId === probes[i].chaId && payload.chatId === probes[i].chatId){
+                console.warn(`Recovered chat ${payload.chatId} of character ${payload.chaId} from its file.`)
+                chatRecords.push(payload)
+                if(result.hash !== null){
+                    remoteHashes.set(name, result.hash)
+                }
+            }
+        } catch (error) {
+            console.error(`Error reading the probed chat ${probes[i].chatId}:`, error)
+        }
     }
 }
 
 /**
  * Attaches decoded CHAT blocks to their split characters, in the recorded order.
- * Missing chats become placeholders, unlisted chats of an existing character are appended,
+ * Listed chats without a block are looked up as remote files first (probeRemote),
+ * then become placeholders. Unlisted chats of an existing character are appended,
  * chats of a character that does not exist are dropped.
  */
-function attachSplitChats(db:Database, splitCharacters:{ character: any, chatIds: string[] }[], chatRecords:ChatBlockPayload[]){
+async function attachSplitChats(db:Database, splitCharacters:{ character: any, chatIds: string[] }[], chatRecords:ChatBlockPayload[], arg:{
+    probeRemote:boolean
+    limit:ReturnType<typeof createLimiter>
+    /** name -> hash of the remote files read; probed chat files are added */
+    remoteHashes:Map<string, string>
+}){
     if(splitCharacters.length === 0 && chatRecords.length === 0){
         return
+    }
+    if(arg.probeRemote){
+        await probeRemoteChats(splitCharacters, chatRecords, arg.limit, arg.remoteHashes)
     }
     const recordsByCharacter = new Map<string, ChatBlockPayload[]>()
     for(const record of chatRecords){
@@ -1060,8 +1625,14 @@ function attachSplitChats(db:Database, splitCharacters:{ character: any, chatIds
                 chats.push(chat)
             }
             else{
-                console.error(`Chat block ${chatId} of character ${character.chaId} is missing, inserting a placeholder.`)
-                chats.push(makeMissingChatPlaceholder(chatId))
+                if(arg.remoteHashes.get(chatBlockName(character.chaId, chatId)) === UNREAD_REMOTE_FILE){
+                    console.error(`Chat file ${chatId} of character ${character.chaId} could not be read, inserting a placeholder.`)
+                    chats.push(makeUnreadChatPlaceholder(chatId))
+                }
+                else{
+                    console.error(`Chat block ${chatId} of character ${character.chaId} is missing, inserting a placeholder.`)
+                    chats.push(makeMissingChatPlaceholder(chatId))
+                }
             }
         }
         character.chats = chats
@@ -1102,6 +1673,18 @@ export type DecodedRisuSave = {
     database: Database
     /** SaveKV namespaces stored in the save (empty for formats older than RisuSave blocks) */
     kv: SaveKVData
+    /**
+     * Remote block name -> SHA-256 of the file as it was read (files read from their `.bak` are left out), or
+     * UNREAD_REMOTE_FILE for a file that could not be read. Pass it to the first RisuSaveEncoder.init, so files
+     * that already hold the encoded content are not rewritten and unread files are not replaced by placeholders.
+     */
+    remoteHashes: Map<string, string>
+    /**
+     * Pointers of characters whose file could not be read, and of their chat files: block name -> block type.
+     * Those characters are not in the database; pass this to the first RisuSaveEncoder.init so the save keeps
+     * pointing to their files, and keep the names active in the startup cleanup.
+     */
+    preservedRemoteBlocks: Map<string, RisuSaveType>
 }
 
 /**
@@ -1117,10 +1700,10 @@ export async function decodeRisuSave(data:Uint8Array): Promise<DecodedRisuSave>{
         } catch (error) {
             //kept from the original decoder: a failed RisuSave decode still tries the legacy fallbacks
             console.error('Error decoding RisuSave data:', error);
-            return { database: await decodeFallback(data), kv: {} }
+            return { database: await decodeFallback(data), kv: {}, remoteHashes: new Map(), preservedRemoteBlocks: new Map() }
         }
     }
-    return { database: await decodeLegacyRisuSave(data, header), kv: {} }
+    return { database: await decodeLegacyRisuSave(data, header), kv: {}, remoteHashes: new Map(), preservedRemoteBlocks: new Map() }
 }
 
 async function decodeLegacyRisuSave(data:Uint8Array, header:ReturnType<typeof checkHeader>){

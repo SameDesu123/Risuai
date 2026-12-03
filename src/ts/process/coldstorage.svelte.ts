@@ -17,6 +17,7 @@ import { language } from "src/lang"
 import type { Database, character } from "../storage/database.svelte"
 import { coldStorageHeader, getColdStorageAffectedCharacters, getColdStorageBackupName, isValidColdStorageItem, listColdDataKeysFromDb, listPluginStorageColdKeys } from "./coldstorageData"
 import { PluginStorageStore } from "./pluginStorageStore"
+import { isUnreadChatPlaceholder } from "../storage/risuSave"
 
 export {
     coldStorageHeader,
@@ -416,6 +417,10 @@ export async function confirmIncompleteColdStorageOperation(
 
 async function makeColdDataForCharacter(i:number, coldTime:number): Promise<boolean>{
     const lastInteraction = DBState.db.characters[i].lastInteraction ?? Date.now()
+    if((DBState.db.characters[i].chats ?? []).some(isUnreadChatPlaceholder)){
+        //a chat file of this character could not be read: moving the placeholder would leave the file unused
+        return false
+    }
     if(lastInteraction < coldTime && !DBState.db.characters[i].coldstorage){
         console.log(`Character ${DBState.db.characters[i].name ?? i} has not been interacted with since ${new Date(lastInteraction).toLocaleDateString()}, moving to cold storage`)
         const id = crypto.randomUUID()

@@ -25,7 +25,7 @@ import { hasher } from "./parser/parser.svelte";
 import { characterURLImport, hubURL } from "./characterCards";
 import { defaultJailbreak, defaultMainPrompt, oldJailbreak, oldMainPrompt } from "./storage/defaultPrompts";
 import { loadRisuAccountData } from "./drive/accounter";
-import { decodeRisuSave, RisuSaveEncoder, type toSaveType } from "./storage/risuSave";
+import { decodeRisuSave, RisuSaveEncoder, type RisuSaveType, type toSaveType } from "./storage/risuSave";
 import { saveKV } from "./storage/saveKV";
 import { clearTakenDirty, mergePendingDirty, registerSaveChangeTracking } from "./storage/saveChangeTracking.svelte";
 import { AutoStorage } from "./storage/autoStorage";
@@ -292,7 +292,12 @@ export let saving = $state({
 export let requiresFullEncoderReload = $state({
     state: false
 })
-export async function saveDb() {
+export async function saveDb(arg: {
+    /** hashes of the remote files as the loaded save read them (DecodedRisuSave.remoteHashes) */
+    remoteHashes?: ReadonlyMap<string, string> | null
+    /** pointers of characters whose file could not be read (DecodedRisuSave.preservedRemoteBlocks) */
+    preservedRemoteBlocks?: ReadonlyMap<string, RisuSaveType> | null
+} = {}) {
     let changed = false
     syncDrive()
     let gotChannel = false
@@ -336,15 +341,30 @@ export async function saveDb() {
         }
     }
 
+    //remote saving (each character, and with split chats each chat, in its own file)
+    const wantsRemoteSaving = () => {
+        try {
+            return (isTauri || isNodeServer) && !!getDatabase()?.enableRemoteSaving
+        } catch (error) {
+            return false
+        }
+    }
+
     /** puts the dirty state of a save attempt that did not complete back into the tracker */
     const restoreDirty = (pending: toSaveType) => {
         mergePendingDirty(changeTracker, pending)
     }
 
     let encoder = new RisuSaveEncoder({ splitChats: wantsSplitChats() })
+    let encoderRemoteSaving = wantsRemoteSaving()
+    //this init encodes the database as it is now, so changes made before it (cold storage at startup) need no rebuild
+    requiresFullEncoderReload.state = false
     await encoder.init(getDatabase(), {
         compression: forageStorage.isAccount,
-        kv: saveKV
+        kv: saveKV,
+        //remote files that already hold what the loaded database encodes to are not written again
+        remoteHashes: arg.remoteHashes,
+        preservedRemoteBlocks: arg.preservedRemoteBlocks
     })
 
     $effect.root(() => {
@@ -418,16 +438,21 @@ export async function saveDb() {
         let toSave: toSaveType | null = null
         try {
 
-            if (encoder.splitChats !== wantsSplitChats()) {
-                //the split chat setting was toggled: rebuild every block in the new format
+            if (encoder.splitChats !== wantsSplitChats() || encoderRemoteSaving !== wantsRemoteSaving()) {
+                //the split chat or the remote saving setting was toggled: rebuild every block in the new format
                 requiresFullEncoderReload.state = true
             }
             if (requiresFullEncoderReload.state) {
+                //what the old encoder knows about the remote files is handed on: files that hold the new content
+                //are not written again, and unread files keep their marks. If this init fails, the next attempt
+                //takes it from this encoder, which knows the files written so far
+                const remoteFileState = encoder.getRemoteFileState(encoderRemoteSaving)
                 encoder = new RisuSaveEncoder({ splitChats: wantsSplitChats() })
+                encoderRemoteSaving = wantsRemoteSaving()
                 await encoder.init(getDatabase(), {
                     compression: forageStorage.isAccount,
-                    skipRemoteSavingOnCharacters: false,
-                    kv: saveKV
+                    kv: saveKV,
+                    ...remoteFileState
                 })
                 requiresFullEncoderReload.state = false
             }
