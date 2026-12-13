@@ -19,7 +19,9 @@
     "runserver": "node server/node/server.cjs",
     "sync": "node electron/sync",
     "electron": "node electron/dist/electron",
-    "hono:build": "vite build --sourcemap && node server/hono/src/utils/postbuild.js"
+    "hono:build": "vite build --sourcemap && node server/hono/src/utils/postbuild.js",
+    "gpui": "cargo run --manifest-path src-gpui/Cargo.toml --",
+    "gpui:build": "vite build && cargo build --release --manifest-path src-gpui/Cargo.toml"
   },
   "dependencies": {
     "@adobe/css-tools": "4.4.4",

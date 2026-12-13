@@ -1,0 +1,63 @@
+[package]
+name = "risuai-gpui"
+version = "0.1.0"
+description = "RisuAI desktop wrapper built with GPUI and a native webview"
+edition = "2024"
+license = "GPL-3.0"
+publish = false
+
+[[bin]]
+name = "risuai-gpui"
+path = "src/main.rs"
+
+[dependencies]
+# Window, event loop and native-rendered chrome (splash and error screens)
+gpui = "0.3.0"
+# The web UI itself is drawn by the OS webview, embedded as a child of the GPUI window
+wry = "0.58.2"
+raw-window-handle = "0.6.2"
+# Decodes the window icon, in the format GPUI takes it
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# Local backend that speaks the same HTTP API as server/node/server.cjs
+tokio = { version = "1.47", features = ["rt-multi-thread", "net", "fs", "io-util", "macros", "sync", "time"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "json"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "rustls-tls-native-roots", "stream", "http2", "charset", "gzip", "brotli", "deflate"] }
+futures = "0.3"
+bytes = "1"
+http-body-util = "0.1"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+hex = "0.4"
+getrandom = "0.3"
+percent-encoding = "2.3"
+url = "2.5"
+directories = "6"
+open = "5"
+anyhow = "1"
+log = "0.4"
+env_logger = "0.11"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# GPUI only exposes its X11 backend here: wry can only embed a child webview into an X11 window
+gpui_platform = { version = "0.3.0", default-features = false, features = ["x11"] }
+# wry's WebKitGTK backend needs GTK initialized and pumped on the main thread
+gtk = "0.19"
+# To hand X keyboard focus to the webview's child window
+gdkx11 = "0.19"
+x11 = { version = "2.21", features = ["xlib"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+gpui_platform = { version = "0.3.0", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

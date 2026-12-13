@@ -28,6 +28,7 @@ src-others/
 *.sln
 *.sw?
 /src-tauri/target/
+/src-gpui/target/
 /src-tauri/gen/
 /build/
 pycache/
