@@ -90,7 +90,7 @@ impl Backend {
         let port = listener.local_addr()?.port();
         storage::remove_stale_temp_files(&options.save_dir);
 
-        let user_agent = format!("RisuAI-GPUI/{}", env!("CARGO_PKG_VERSION"));
+        let user_agent = format!("Risuai-GPUI/{}", env!("CARGO_PKG_VERSION"));
         let proxy_client = reqwest::Client::builder()
             .user_agent(user_agent.clone())
             .build()
@@ -266,7 +266,7 @@ async fn guard(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
             }
             return json_error(
                 StatusCode::UNAUTHORIZED,
-                "Not signed in. Open RisuAI from the desktop app.",
+                "Not signed in. Open Risuai from the desktop app.",
             );
         }
     }
@@ -355,11 +355,11 @@ fn inject_into_head(html: &str, snippet: &str) -> String {
 }
 
 fn signed_out_page() -> Response {
-    let body = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>RisuAI</title>\
+    let body = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Risuai</title>\
         <style>body{background:#282a36;color:#f8f8f2;font-family:system-ui,sans-serif;\
         display:flex;align-items:center;justify-content:center;height:100vh;margin:0}\
         p{color:#94a3b8}</style></head><body><div><h2>This link is no longer valid</h2>\
-        <p>Open RisuAI from the desktop app.</p></div></body></html>";
+        <p>Open Risuai from the desktop app.</p></div></body></html>";
     (
         StatusCode::UNAUTHORIZED,
         [
@@ -379,13 +379,13 @@ pub(crate) fn json_error(status: StatusCode, message: impl Into<String>) -> Resp
         .into_response()
 }
 
-fn random_token() -> String {
+pub(crate) fn random_token() -> String {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).expect("the OS random number generator is available");
     hex::encode(bytes)
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }

@@ -18,6 +18,12 @@ let app = mount(App, {
 });
 loadData()
 initHotkey()
+if ((globalThis as any).__RISU_GPUI__) {
+    // Desktop wrapper with a native chat screen: connect it to the engine.
+    import('./ts/gpui/bridge.svelte').catch((error) => {
+        console.error('Failed to load the native UI bridge', error)
+    })
+}
 document.getElementById('preloading').remove()
 
 export default app;

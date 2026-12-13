@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 
-pub const APP_NAME: &str = "RisuAI";
+pub const APP_NAME: &str = "Risuai";
 
 pub const HELP: &str = "\
-RisuAI desktop wrapper (GPUI + native webview)
+Risuai desktop wrapper (GPUI native chat screen + webview)
 
 USAGE:
     risuai-gpui [OPTIONS]
@@ -19,7 +19,7 @@ OPTIONS:
                         [env: RISU_GPUI_DIST]
     --data-dir <DIR>    Where the wrapper keeps its own state and the webview profile.
                         [env: RISU_GPUI_DATA_DIR]
-    --save-dir <DIR>    Where RisuAI data is stored. Uses the same layout as the Node
+    --save-dir <DIR>    Where Risuai data is stored. Uses the same layout as the Node
                         server's `save` folder, so an existing one can be opened directly.
                         Defaults to <data-dir>/save.  [env: RISU_GPUI_SAVE_DIR]
     --port <PORT>       Port of the local backend on 127.0.0.1. By default the port
@@ -169,6 +169,9 @@ pub struct State {
     /// The port the backend listened on last time. Reusing it keeps the page's origin,
     /// and with it the webview's localStorage and IndexedDB, the same between launches.
     pub port: Option<u16>,
+    /// Whether the chat is shown with the native screen (the default) or the web UI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_ui: Option<bool>,
 }
 
 fn parse_port(value: &str) -> Result<u16> {

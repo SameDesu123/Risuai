@@ -1,7 +1,7 @@
 [package]
 name = "risuai-gpui"
 version = "0.1.0"
-description = "RisuAI desktop wrapper built with GPUI and a native webview"
+description = "Risuai desktop wrapper with a native GPUI chat screen and a webview"
 edition = "2024"
 license = "GPL-3.0"
 publish = false
@@ -11,13 +11,15 @@ name = "risuai-gpui"
 path = "src/main.rs"
 
 [dependencies]
-# Window, event loop and native-rendered chrome (splash and error screens)
+# Window, event loop and the native screens (chat, splash and error)
 gpui = "0.3.0"
 # The web UI itself is drawn by the OS webview, embedded as a child of the GPUI window
 wry = "0.58.2"
 raw-window-handle = "0.6.2"
-# Decodes the window icon, in the format GPUI takes it
-image = { version = "0.25", default-features = false, features = ["png"] }
+# Decodes the window icon and character avatars, in the format GPUI takes them
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+# Cursor movement by grapheme and word in the native text inputs
+unicode-segmentation = "1"
 
 # Local backend that speaks the same HTTP API as server/node/server.cjs
 tokio = { version = "1.47", features = ["rt-multi-thread", "net", "fs", "io-util", "macros", "sync", "time"] }

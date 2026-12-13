@@ -1,11 +1,13 @@
-//! RisuAI desktop wrapper: a GPUI window hosting the OS webview, backed by a local
-//! server that implements the API of RisuAI's Node server.
+//! Risuai desktop wrapper: a GPUI window hosting the OS webview, backed by a local
+//! server that implements the API of Risuai's Node server.
 
 // No console window next to the app on Windows release builds
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod bridge;
 mod config;
+mod native;
 mod server;
 mod webview;
 
@@ -57,7 +59,7 @@ fn run(config: Config) -> Result<()> {
         anyhow::ensure!(
             has_display,
             "No X11 display found (DISPLAY is not set). The window needs X11 or XWayland; \
-             use --server-only to open RisuAI in a browser instead."
+             use --server-only to open Risuai in a browser instead."
         );
         gtk::init().context("Could not initialize GTK, which the webview needs")?;
     }
@@ -72,7 +74,7 @@ fn run(config: Config) -> Result<()> {
                 return Err(error);
             }
             app::run(Launch::Error {
-                title: "RisuAI is already running".into(),
+                title: "Risuai is already running".into(),
                 details: vec![
                     format!("{error:#}"),
                     "Close the other window first, or pass a different --data-dir.".into(),
@@ -135,7 +137,7 @@ fn run(config: Config) -> Result<()> {
     });
 
     if config.server_only {
-        println!("Open this link in a browser to use RisuAI (it works once):");
+        println!("Open this link in a browser to use Risuai (it works once):");
         println!("{}", backend.launch_url());
         runtime.block_on(std::future::pending::<()>());
         return Ok(());
@@ -143,8 +145,8 @@ fn run(config: Config) -> Result<()> {
 
     app::run(Launch::App {
         url: backend.launch_url(),
-        webview_dir: config.webview_dir.clone(),
-        devtools: config.devtools,
+        config,
+        state,
     });
 
     // Let in-flight writes finish rather than cutting them off

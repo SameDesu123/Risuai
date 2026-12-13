@@ -17,6 +17,8 @@ pub enum Event {
         path: Option<PathBuf>,
         success: bool,
     },
+    /// A message the page posted with `window.ipc.postMessage`, for the native UI.
+    Ipc(String),
 }
 
 pub struct Options<'a> {
@@ -25,6 +27,9 @@ pub struct Options<'a> {
     pub data_dir: &'a Path,
     pub devtools: bool,
     pub bounds: PhysicalBounds,
+    /// Given to the main frame only. The page has to send it back with every IPC
+    /// message, so the native UI only listens to the app itself.
+    pub ipc_token: &'a str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +72,17 @@ document.addEventListener('click', (event) => {
 });
 "#;
 
+/// Tells the page it can talk to the native UI, before any of its scripts run.
+fn ipc_token_script(token: &str) -> String {
+    let token = serde_json::to_string(token).unwrap_or_else(|_| "\"\"".into());
+    format!("window.__RISU_GPUI_IPC__ = {token};")
+}
+
+/// Runs a native UI command in the page.
+pub fn command_script(command_json: &str) -> String {
+    format!("window.__risuGpui && window.__risuGpui.handle({command_json});")
+}
+
 pub fn create(
     parent: &impl HasWindowHandle,
     options: Options<'_>,
@@ -84,6 +100,13 @@ pub fn create(
         .with_clipboard(true)
         .with_background_color((0x28, 0x2a, 0x36, 0xff))
         .with_initialization_script_for_main_only(EXTERNAL_LINKS_SCRIPT, true)
+        .with_initialization_script_for_main_only(ipc_token_script(options.ipc_token), true)
+        .with_ipc_handler({
+            let events = events.clone();
+            move |request| {
+                let _ = events.unbounded_send(Event::Ipc(request.into_body()));
+            }
+        })
         .with_on_page_load_handler({
             let events = events.clone();
             move |event, _url| {
@@ -158,7 +181,7 @@ pub fn toast_script(message: &str) -> String {
 
 #[cfg(target_os = "linux")]
 pub mod linux {
-    use std::ffi::c_ulong;
+    use std::ffi::{c_int, c_ulong};
     use std::num::NonZeroU32;
 
     use anyhow::{Result, bail};
@@ -210,22 +233,65 @@ pub mod linux {
     /// as soon as the pointer leaves the window. Call this while the window is
     /// active and the webview is shown.
     pub fn take_keyboard_focus(webview: &wry::WebView) {
+        let Some((display, xid)) = view_window(webview) else {
+            return;
+        };
+        log::debug!("Giving keyboard focus to the webview's X window {xid:#x}");
+        set_input_focus(&display, xid);
+    }
+
+    /// Whether X sends keys to the webview, as it does from `take_keyboard_focus`
+    /// until another window takes them.
+    ///
+    /// GPUI counts its window as inactive meanwhile, even though the webview inside
+    /// it has the keys.
+    pub fn has_keyboard_focus(webview: &wry::WebView) -> bool {
+        let Some((display, xid)) = view_window(webview) else {
+            return false;
+        };
+        let mut focus: c_ulong = 0;
+        let mut revert_to: c_int = 0;
+        // SAFETY: the display is GDK's open connection, and both pointers are valid
+        // for the call
+        unsafe {
+            x11::xlib::XGetInputFocus(display.xdisplay(), &mut focus, &mut revert_to);
+        }
+        focus == xid
+    }
+
+    /// The view's own X window: GDK listens for keys there. It does not on the
+    /// window wry wraps the view in, so keys sent there would reach GPUI instead.
+    fn view_window(webview: &wry::WebView) -> Option<(gdkx11::X11Display, c_ulong)> {
         use gtk::prelude::*;
         use wry::WebViewExtUnix;
 
-        // The view's own X window: GDK listens for keys there. It does not on the
-        // window wry wraps the view in, so keys sent there would reach GPUI instead.
-        let Some(view_window) = webview.webview().window() else {
+        let view_window = webview.webview().window()?;
+        let display = view_window
+            .display()
+            .downcast::<gdkx11::X11Display>()
+            .ok()?;
+        let view_window = view_window.downcast::<gdkx11::X11Window>().ok()?;
+        Some((display, view_window.xid()))
+    }
+
+    /// Gives X keyboard focus back to GPUI's own window, for the native UI.
+    ///
+    /// The webview keeps the focus it was given while it is moved out of sight,
+    /// so without this, keys would still go to the hidden page.
+    pub fn take_keyboard_focus_for(window: &XlibParent) {
+        use gtk::prelude::*;
+
+        let Some(display) = gtk::gdk::Display::default() else {
             return;
         };
-        let Ok(display) = view_window.display().downcast::<gdkx11::X11Display>() else {
+        let Ok(display) = display.downcast::<gdkx11::X11Display>() else {
             return;
         };
-        let Ok(view_window) = view_window.downcast::<gdkx11::X11Window>() else {
-            return;
-        };
-        let xid = view_window.xid();
-        log::debug!("Giving keyboard focus to the webview's X window {xid:#x}");
+        log::debug!("Giving keyboard focus to GPUI's X window {:#x}", window.0);
+        set_input_focus(&display, window.0);
+    }
+
+    fn set_input_focus(display: &gdkx11::X11Display, xid: c_ulong) {
         // A window that is not mapped yet makes X answer BadMatch; that is harmless
         // here, but GDK aborts on X errors that are not trapped.
         display.error_trap_push();
