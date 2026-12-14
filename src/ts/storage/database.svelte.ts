@@ -2,6 +2,7 @@ import { get } from 'svelte/store';
 import { checkNullish, decryptBuffer, encryptBuffer, selectSingleFile } from '../util';
 import { changeLanguage, language } from '../../lang';
 import type { RisuPlugin } from '../plugins/plugins.svelte';
+import type { hubType } from '../characterCards';
 import type {triggerscript as triggerscriptMain} from '../process/triggers';
 import { downloadFile, saveAsset as saveImageGlobal } from '../globalApi.svelte';
 import { defaultAutoSuggestPrompt, defaultJailbreak, defaultMainPrompt } from './defaultPrompts';
@@ -608,6 +609,7 @@ export function setDatabase(data:Database){
     data.returnCSSError ??= true
     data.realmDirectOpen ??= false
     data.blockedRealmCreators ??= []
+    data.favoriteRealmCards ??= []
     data.checkCorruption ??= false
     data.toggleConfirmRecommendedPreset ??= false
     data.useExperimentalGoogleTranslator ??= false
@@ -806,6 +808,11 @@ export type BlockedRealmCreator = {
     name: string
 }
 
+// A RisuRealm card the user marked as a favorite, kept as it looked then so the list needs no server call
+export type FavoriteRealmCard = Omit<hubType, 'hidden'> & {
+    favoritedAt: number
+}
+
 export interface Database{
     characters: (character|groupChat)[],
     apiType: string
@@ -967,6 +974,7 @@ export interface Database{
     hideRealm:boolean
     hideRelatedLinks:boolean
     blockedRealmCreators:BlockedRealmCreator[]
+    favoriteRealmCards:FavoriteRealmCard[]
     colorScheme:ColorScheme
     colorSchemeName:string
     customColorScheme:ColorScheme
