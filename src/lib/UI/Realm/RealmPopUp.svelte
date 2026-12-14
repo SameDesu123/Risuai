@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { BanIcon, BookIcon, FlagIcon, ImageIcon, PaperclipIcon, SmileIcon, TrashIcon } from "@lucide/svelte";
+    import { BanIcon, BookIcon, FlagIcon, HeartIcon, ImageIcon, PaperclipIcon, SmileIcon, TrashIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { alertConfirm, alertInput, alertNormal } from "src/ts/alert";
     import { hubURL, type hubType, downloadRisuHub, getRealmInfo } from "src/ts/characterCards";
@@ -9,6 +9,7 @@
     import MultiLangDisplay from "../GUI/MultiLangDisplay.svelte";
     import { tooltip } from "src/ts/gui/tooltip";
     import { addBlockedRealmCreator } from "src/ts/realmBlocking";
+    import { isRealmCardFavorited, toggleFavoriteRealmCard } from "src/ts/realmFavorites";
 
     interface Props {
         openedData: hubType;
@@ -16,6 +17,8 @@
     }
 
     let { openedData = $bindable(), onBlock = () => {} }: Props = $props();
+
+    const favorited = $derived(isRealmCardFavorited(DBState.db.favoriteRealmCards ?? [], openedData?.id))
 
 </script>
 
@@ -144,6 +147,18 @@
                 alertNormal(language.clipboardSuccess)
             })}>
                 <PaperclipIcon />
+            </button>
+            <button
+                class={favorited ? "text-red-500 hover:text-red-400" : "text-textcolor2 hover:text-red-500"}
+                aria-label={favorited ? language.removeRealmFavorite : language.addRealmFavorite}
+                aria-pressed={favorited}
+                use:tooltip={favorited ? language.removeRealmFavorite : language.addRealmFavorite}
+                onclick={(e) => {
+                    e.stopPropagation()
+                    DBState.db.favoriteRealmCards = toggleFavoriteRealmCard(DBState.db.favoriteRealmCards ?? [], openedData)
+                }}
+            >
+                <HeartIcon fill={favorited ? "currentColor" : "none"} />
             </button>
             <button class="bg-selected hover:ring-3 grow p-2 font-bold rounded-md mr-2" onclick={() => {
                 downloadRisuHub(openedData.id, { creator: openedData.creator })

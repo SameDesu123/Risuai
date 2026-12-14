@@ -1,9 +1,11 @@
 <script lang="ts">
-    import { BookIcon, ImageIcon, SmileIcon } from "@lucide/svelte";
+    import { BookIcon, HeartIcon, ImageIcon, SmileIcon } from "@lucide/svelte";
     import { alertNormal } from "src/ts/alert";
     import { hubURL, type hubType } from "src/ts/characterCards";
     import { DBState } from "src/ts/stores.svelte";
     import { parseMultilangString } from "src/ts/util";
+    import { isRealmCardFavorited } from "src/ts/realmFavorites";
+    import { language } from "src/lang";
 
     interface Props {
         onClick?: any;
@@ -16,6 +18,8 @@
         const parsed = parseMultilangString(chara.desc)
         return parsed[DBState.db.language] ?? parsed.en ?? parsed.xx
     })
+
+    const favorited = $derived(isRealmCardFavorited(DBState.db.favoriteRealmCards ?? [], chara.id))
 
 </script>
 
@@ -44,6 +48,9 @@
         </div>
         <div class="grow"></div>
         <div class="flex flex-wrap w-full flex-row-reverse gap-1">
+            {#if favorited}
+                <div class="text-red-500" title={language.realmFavorites}><HeartIcon fill="currentColor" /></div>
+            {/if}
             {#if chara.hasEmotion}
                 <div class="text-textcolor2 hover:text-green-500 transition-colors" role="button" tabindex="0" onclick={((e) => {
                     e.stopPropagation()

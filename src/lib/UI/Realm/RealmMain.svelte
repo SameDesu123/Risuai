@@ -1,15 +1,16 @@
 <script lang="ts">
     import { untrack } from "svelte";
     import { downloadRisuHub, getRisuHub, hubAdditionalHTML, type hubType } from "src/ts/characterCards";
-    import { ArrowLeft, ArrowRight, MenuIcon, SearchIcon, XIcon } from "@lucide/svelte";
+    import { ArrowLeft, ArrowRight, HeartIcon, MenuIcon, SearchIcon, XIcon } from "@lucide/svelte";
     import { alertInput } from "src/ts/alert";
     import { language } from "src/lang";
     import RisuHubIcon from "./RealmHubIcon.svelte";
     import RisuHubIconSkeleton from "./RealmHubIconSkeleton.svelte";
     import RealmBannerSkeleton from "./RealmBannerSkeleton.svelte";
-    import { MobileGUI, RealmInitialOpenChar } from "src/ts/stores.svelte";
+    import { DBState, MobileGUI, RealmInitialOpenChar } from "src/ts/stores.svelte";
     import RealmPopUp from "./RealmPopUp.svelte";
     import RealmBlockedCreators from "./RealmBlockedCreators.svelte";
+    import { filterFavoriteRealmCards } from "src/ts/realmFavorites";
 
     interface Props {
         // The default list (recommended, first page, no search), when the caller already asked for it
@@ -29,6 +30,14 @@
     let menuOpen = $state(false)
     let blockedCreatorsOpen = $state(false)
     let nsfw = $state(false)
+    // The favorites view lists the cards saved on this device instead of asking the server;
+    // the search text filters it as it is typed
+    let showFavorites = $state(false)
+    const favoriteCards = $derived(showFavorites ? filterFavoriteRealmCards(
+        DBState.db.favoriteRealmCards ?? [],
+        DBState.db.blockedRealmCreators ?? [],
+        search,
+    ) : [])
 
     // Placeholder count for the first load: the default (recommended) list has this many cards
     const initialPlaceholderCount = 60
@@ -59,7 +68,14 @@
     }
 
     function changeSort(type:string) {
-        if(sort === type){
+        if(showFavorites){
+            // Leaving the favorites view: the list behind it is already loaded for the sort that is lit
+            showFavorites = false
+            if(sort === type){
+                return
+            }
+            sort = type
+        }else if(sort === type){
             sort = 'recommended'
         }else{
             sort = type
@@ -84,6 +100,9 @@
         <input bind:value={search} class="peer focus:border-textcolor transition-colors outline-hidden text-textcolor p-2 min-w-0 border border-r-0 bg-transparent rounded-md rounded-r-none input-text text-xl grow ml-4 border-darkborderc resize-none overflow-y-hidden overflow-x-hidden max-w-full">
             <button
             onclick={() => {
+                if(showFavorites){
+                    return
+                }
                 if(sort === 'random' || sort === 'recommended'){
                     sort = ''
                 }
@@ -115,6 +134,10 @@
         </button>
         <div class="h-full border-r border-r-selected"></div>
         <button onclick={() => {
+            if(showFavorites){
+                showFavorites = false
+                return
+            }
             switch(sort){
                 case '':
                     sort = 'trending'
@@ -139,6 +162,13 @@
                 language.random
             }
         </button>
+        <div class="h-full border-r border-r-selected"></div>
+        <button class="flex items-center gap-1 whitespace-nowrap" class:text-red-500={showFavorites} aria-pressed={showFavorites} onclick={() => {
+            showFavorites = !showFavorites
+        }}>
+            <HeartIcon size={18} fill={showFavorites ? "currentColor" : "none"} />
+            {language.realmFavorites}
+        </button>
     </div>
 </div>
 {:else}
@@ -150,35 +180,52 @@
             NSFW
         </button>
         <div class="ml-2 mr-2 h-full border-r border-r-selected"></div>
-        <button class="bg-darkbg p-2 rounded-lg ml-2 flex justify-center items-center hover:bg-selected transition-shadow" class:ring-3={sort === ''} onclick={() => {
+        <button class="bg-darkbg p-2 rounded-lg ml-2 flex justify-center items-center hover:bg-selected transition-shadow" class:ring-3={!showFavorites && sort === ''} onclick={() => {
             changeSort('')
         }}>
             {language.recent}
         </button>
-        <button class="bg-darkbg p-2 rounded-lg ml-2 flex justify-center items-center hover:bg-selected transition-shadow" class:ring-3={sort === 'trending'} onclick={() => {
+        <button class="bg-darkbg p-2 rounded-lg ml-2 flex justify-center items-center hover:bg-selected transition-shadow" class:ring-3={!showFavorites && sort === 'trending'} onclick={() => {
             changeSort('trending')
         }}>
             {language.trending}
         </button>
-        <button class="bg-darkbg p-2 rounded-lg ml-2 flex justify-center items-center hover:bg-selected transition-shadow" class:ring-3={sort === 'downloads'} onclick={() => {
+        <button class="bg-darkbg p-2 rounded-lg ml-2 flex justify-center items-center hover:bg-selected transition-shadow" class:ring-3={!showFavorites && sort === 'downloads'} onclick={() => {
             changeSort('downloads')
         }}>
             {language.downloads}
         </button>
-        <button class="bg-darkbg p-2 rounded-lg ml-2 flex justify-center items-center hover:bg-selected transition-shadow min-w-0 max-w-full" class:ring-3={sort === 'random'} onclick={() => {
+        <button class="bg-darkbg p-2 rounded-lg ml-2 flex justify-center items-center hover:bg-selected transition-shadow shrink-0" class:ring-3={!showFavorites && sort === 'random'} onclick={() => {
             changeSort('random')
         }}>
             {language.random}
         </button>
+        <div class="ml-2 mr-2 h-full border-r border-r-selected"></div>
+        <button class="bg-darkbg p-2 rounded-lg ml-2 flex gap-1 justify-center items-center hover:bg-selected transition-shadow whitespace-nowrap shrink-0" class:ring-3={showFavorites} aria-pressed={showFavorites} onclick={() => {
+            showFavorites = !showFavorites
+        }}>
+            <HeartIcon size={18} class="text-red-500" fill={showFavorites ? "currentColor" : "none"} />
+            {language.realmFavorites}
+        </button>
     </div>
 {/if}
-{#if additionalHTML}
+{#if showFavorites}
+    <!-- The server's banner belongs to its own lists -->
+{:else if additionalHTML}
     {@html additionalHTML}
 {:else if loading}
     <RealmBannerSkeleton />
 {/if}
-<div class="w-full flex gap-4 p-2 flex-wrap justify-center" aria-busy={loading}>
-    {#if loading}
+<div class="w-full flex gap-4 p-2 flex-wrap justify-center" aria-busy={!showFavorites && loading}>
+    {#if showFavorites}
+        {#each favoriteCards as chara (chara.id)}
+            <RisuHubIcon onClick={() =>{openedData = chara}} chara={chara} />
+        {:else}
+            <p class="text-textcolor2 p-8 text-center">
+                {search.trim() ? language.noRealmFavoritesMatch : language.noRealmFavorites}
+            </p>
+        {/each}
+    {:else if loading}
         <!-- Keep the height of the list being replaced so the page controls below stay put -->
         <RisuHubIconSkeleton count={charas.length || initialPlaceholderCount} />
     {:else}
@@ -189,7 +236,7 @@
         {/key}
     {/if}
 </div>
-{#if sort !== 'random' && sort !== 'recommended'}
+{#if !showFavorites && sort !== 'random' && sort !== 'recommended'}
     <div class="w-full flex justify-center">
         <div class="flex">
             <button class="bg-darkbg h-14 w-14 min-w-14 rounded-lg flex justify-center items-center hover:ring-3 transition-shadow" onclick={() => {
