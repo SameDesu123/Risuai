@@ -82,8 +82,6 @@ export async function loadData() {
                         throw new Error(`Failed to load database: ${response.status}`);
                     }
                     const readed = new Uint8Array(await response.arrayBuffer());
-                    LoadingStatusState.text = "Cleaning Unnecessary Files..."
-                    getDbBackups() //this also cleans the backups
                     LoadingStatusState.text = "Decoding Save File..."
                     await applyDecodedSave(readed)
                 } catch (error) {

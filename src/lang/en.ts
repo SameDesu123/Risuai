@@ -166,6 +166,8 @@ export const languageEnglish = {
         requestretrys: "This option is used to set the number of request retries when request fails.",
         chatLoadInitialPages: "Number of recent chat messages to render when a chat screen opens. Higher values show more history immediately but can make long chats heavier to open.",
         chatLoadAdditionalPages: "Number of older chat messages to render each time you scroll to the top. Higher values reduce repeated loading but can make each load heavier.",
+        dbBackupIntervalMin: "Minimum minutes between automatic internal backups. 0 creates a backup on every save. With a longer interval, saves in between only update the save file, so the newest backup can be up to this many minutes old.",
+        dbBackupCount: "Maximum number of automatic internal backups of the save file to keep. When a new backup is created, the oldest ones beyond this number are deleted. Each backup is a full copy of the save file, so higher values use more storage.",
         emotionPrompt: "This option is used to set the prompt that is used to detect emotion. If it is blank, it will use the default prompt.",
         removePunctuationHypa: "If enabled, it will remove punctuation before executing HypaMemory.",
         additionalParams:
@@ -780,6 +782,9 @@ export const languageEnglish = {
     loreBookToken: "Lorebook Max Tokens",
     chatLoadInitialPages: "Initial Chat Load Count",
     chatLoadAdditionalPages: "Additional Chat Load Count",
+    dbBackupSettings: "Internal Backup",
+    dbBackupIntervalMin: "Backup Interval (minutes)",
+    dbBackupCount: "Max Backups",
     removeCharacter: "Remove Character",
     removeGroup: "Remove Group",
     exportCharacter: "Export Character",

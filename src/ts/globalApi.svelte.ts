@@ -48,6 +48,7 @@ import { isLocalNetworkUrl } from "./network/localNetwork";
 import { decodeProxyJobWsChunk, formatProxyStreamErrorMessage, parseProxyJobWsEvent } from "./network/proxyJobWs";
 import { getNodeServerProxyAuth } from "./storage/nodeStorage";
 import { OpfsStorage } from "./storage/opfsStorage";
+import { getDbBackupCount, getDbBackupIntervalMin, shouldCreateDbBackup } from "./storage/dbBackupSettings";
 
 export const forageStorage = new AutoStorage()
 
@@ -425,6 +426,30 @@ export async function saveDb() {
 
     let savetrys = 0
     let lastDbData = new Uint8Array(0)
+    // Time of the newest backup in ms; loaded from existing backups when needed so the interval survives restarts
+    let lastBackupMs: number | null = null
+    let lastBackupLoaded = false
+
+    /**
+     * Returns the timestamp to name a new backup with, or null when the backup interval has not passed yet.
+     */
+    async function takeDbBackupTime(db: Database): Promise<number | null> {
+        const intervalMin = getDbBackupIntervalMin(db)
+        const now = Date.now()
+        if (intervalMin <= 0) {
+            return now
+        }
+        if (!lastBackupLoaded) {
+            const backups = await getDbBackups()
+            lastBackupMs = backups.length > 0 ? backups[0] * 100 : null
+            lastBackupLoaded = true
+        }
+        if (!shouldCreateDbBackup(now, lastBackupMs, intervalMin)) {
+            return null
+        }
+        return now
+    }
+
     await sleep(1000)
     while (true) {
         //SaveKV is not reactive: it reports its own changes
@@ -491,22 +516,35 @@ export async function saveDb() {
                 continue
             }
             const dbData = new Uint8Array(encoded)
+            let backupWritten = false
             if (isTauri) {
                 await writeFile('database/database.bin', dbData, { baseDir: BaseDirectory.AppData });
-                await writeFile(`database/dbbackup-${(Date.now() / 100).toFixed()}.bin`, dbData, { baseDir: BaseDirectory.AppData });
+                const backupNow = await takeDbBackupTime(db)
+                if (backupNow !== null) {
+                    await writeFile(`database/dbbackup-${(backupNow / 100).toFixed()}.bin`, dbData, { baseDir: BaseDirectory.AppData });
+                    lastBackupMs = backupNow
+                    lastBackupLoaded = true
+                    backupWritten = true
+                }
             }
             else {
 
                 await forageStorage.setItem('database/database.bin', dbData)
                 if (!forageStorage.isAccount) {
-                    await forageStorage.setItem(`database/dbbackup-${(Date.now() / 100).toFixed()}.bin`, dbData)
+                    const backupNow = await takeDbBackupTime(db)
+                    if (backupNow !== null) {
+                        await forageStorage.setItem(`database/dbbackup-${(backupNow / 100).toFixed()}.bin`, dbData)
+                        lastBackupMs = backupNow
+                        lastBackupLoaded = true
+                        backupWritten = true
+                    }
                 }
                 if (forageStorage.isAccount) {
                     await sleep(3000)
                 }
             }
-            if (!forageStorage.isAccount) {
-                await getDbBackups()
+            if (backupWritten && !forageStorage.isAccount) {
+                await pruneDbBackups(getDbBackupCount(db))
             }
             savetrys = 0
             toSave = null
@@ -635,31 +673,6 @@ async function getDbBackupsFromIndexedDB(): Promise<number[] | null> {
 
         backups.sort((a, b) => b - a)
 
-        const deleteKeys: string[] = []
-
-        while (backups.length > 20) {
-            const last = backups.pop()
-
-            if (last !== undefined) {
-                deleteKeys.push(`${dbBackupPrefix}${last}${dbBackupSuffix}`)
-            }
-        }
-
-        if (deleteKeys.length > 0) {
-            await new Promise<void>((resolve, reject) => {
-                const tx = db.transaction(webLocalForageStoreName, 'readwrite')
-                const store = tx.objectStore(webLocalForageStoreName)
-
-                for (const key of deleteKeys) {
-                    store.delete(key)
-                }
-
-                tx.oncomplete = () => resolve()
-                tx.onerror = () => reject(tx.error)
-                tx.onabort = () => reject(tx.error)
-            })
-        }
-
         return backups
     } catch {
         return null
@@ -668,8 +681,77 @@ async function getDbBackupsFromIndexedDB(): Promise<number[] | null> {
     }
 }
 
+async function deleteDbBackupsFromIndexedDB(deleteKeys: string[]): Promise<boolean> {
+    if (deleteKeys.length === 0) {
+        return true
+    }
+
+    const db = await openWebLocalForageDb()
+
+    if (!db) {
+        return false
+    }
+
+    try {
+        if (!db.objectStoreNames.contains(webLocalForageStoreName)) {
+            return false
+        }
+
+        await new Promise<void>((resolve, reject) => {
+            const tx = db.transaction(webLocalForageStoreName, 'readwrite')
+            const store = tx.objectStore(webLocalForageStoreName)
+
+            for (const key of deleteKeys) {
+                store.delete(key)
+            }
+
+            tx.oncomplete = () => resolve()
+            tx.onerror = () => reject(tx.error)
+            tx.onabort = () => reject(tx.error)
+        })
+
+        return true
+    } catch {
+        return false
+    } finally {
+        db.close()
+    }
+}
+
 /**
- * Retrieves the database backups.
+ * Deletes the oldest internal database backups so that at most `keep` remain.
+ *
+ * @param {number} keep - Maximum number of backups to keep.
+ */
+async function pruneDbBackups(keep: number) {
+    const backups = await getDbBackups()
+    const toDelete = backups.slice(keep)
+    if (toDelete.length === 0) {
+        return
+    }
+
+    if (isTauri) {
+        for (const last of toDelete) {
+            await remove(`database/dbbackup-${last}.bin`, { baseDir: BaseDirectory.AppData })
+        }
+        return
+    }
+
+    const deleteKeys = toDelete.map((last) => `${dbBackupPrefix}${last}${dbBackupSuffix}`)
+
+    if (await canUseIndexedDbBackupFastPath()) {
+        if (await deleteDbBackupsFromIndexedDB(deleteKeys)) {
+            return
+        }
+    }
+
+    for (const key of deleteKeys) {
+        await forageStorage.removeItem(key)
+    }
+}
+
+/**
+ * Retrieves the database backups, sorted newest first.
  * 
  * @returns {Promise<number[]>} - A promise that resolves to an array of backup timestamps.
  */
@@ -682,17 +764,12 @@ export async function getDbBackups() {
         const keys = await readDir('database', { baseDir: BaseDirectory.AppData })
         let backups: number[] = []
         for (const key of keys) {
-            if (key.name.startsWith("dbbackup-")) {
-                let da = key.name.substring(9)
-                da = da.substring(0, da.length - 4)
-                backups.push(parseInt(da, 10))
+            const backup = parseDbBackupKey(`database/${key.name}`)
+            if (backup !== null) {
+                backups.push(backup)
             }
         }
         backups.sort((a, b) => b - a)
-        while (backups.length > 20) {
-            const last = backups.pop()
-            await remove(`database/dbbackup-${last}.bin`, { baseDir: BaseDirectory.AppData })
-        }
         return backups
     }
     else {
@@ -709,14 +786,6 @@ export async function getDbBackups() {
             .map(parseDbBackupKey)
             .filter((key): key is number => key !== null)
             .sort((a, b) => b - a)
-
-        while (backups.length > 20) {
-            const last = backups.pop()
-
-            if (last !== undefined) {
-                await forageStorage.removeItem(`${dbBackupPrefix}${last}${dbBackupSuffix}`)
-            }
-        }
 
         return backups
     }

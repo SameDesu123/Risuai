@@ -1,6 +1,12 @@
 
 import type { SettingItem } from './types';
 import { isNodeServer, isTauri } from '../platform';
+import {
+    MAX_DB_BACKUP_COUNT,
+    MAX_DB_BACKUP_INTERVAL_MIN,
+    MIN_DB_BACKUP_COUNT,
+    MIN_DB_BACKUP_INTERVAL_MIN,
+} from '../storage/dbBackupSettings';
 
 export const advancedSettingsItems: SettingItem[] = [
     { type: 'header', id: 'adv.header', labelKey: 'advancedSettings', options: { level: 'h2' }, classes: '!mb-0' },
@@ -253,6 +259,25 @@ export const advancedSettingsItems: SettingItem[] = [
     {
         id: 'adv.skipSavingAssetsOnWebSync', type: 'check', labelKey: 'skipSavingAssetsOnWebSync', bindKey: 'skipSavingAssetsOnWebSync',
         condition: (ctx) => ctx.db.showUnrecommended, helpKey: 'unrecommended', helpUnrecommended: true, classes: 'mt-4'
+    },
+
+    // Internal DB Backup Settings (not created while web account sync is on; same check as getDbBackups)
+    {
+        id: 'adv.dbBackup', type: 'accordion', labelKey: 'dbBackupSettings',
+        condition: (ctx) => !(ctx.db.account?.useSync && !isTauri && !isNodeServer),
+        options: {
+            styled: true,
+            children: [
+                {
+                    id: 'adv.dbBackupInterval', type: 'number', labelKey: 'dbBackupIntervalMin', helpKey: 'dbBackupIntervalMin',
+                    bindKey: 'dbBackupIntervalMin', options: { min: MIN_DB_BACKUP_INTERVAL_MIN, max: MAX_DB_BACKUP_INTERVAL_MIN }
+                },
+                {
+                    id: 'adv.dbBackupCount', type: 'number', labelKey: 'dbBackupCount', helpKey: 'dbBackupCount',
+                    bindKey: 'dbBackupCount', options: { min: MIN_DB_BACKUP_COUNT, max: MAX_DB_BACKUP_COUNT }
+                },
+            ]
+        }
     },
 
     // Custom Components
