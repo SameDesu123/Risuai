@@ -27,6 +27,13 @@ export function getDbBackupIntervalMin(db: { dbBackupIntervalMin?: unknown }): n
 }
 
 /**
+ * How many existing backups a new maximum count would delete.
+ */
+export function countDbBackupsToDelete(existing: number, keep: number): number {
+    return Math.max(0, existing - keep)
+}
+
+/**
  * Whether the save loop should write a new internal backup now.
  * A missing or unreadable previous backup, or a clock that went backwards, always allows one.
  */

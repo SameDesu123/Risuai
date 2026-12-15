@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
     DEFAULT_DB_BACKUP_COUNT,
     DEFAULT_DB_BACKUP_INTERVAL_MIN,
+    countDbBackupsToDelete,
     getDbBackupCount,
     getDbBackupIntervalMin,
     shouldCreateDbBackup,
@@ -85,5 +86,18 @@ describe('shouldCreateDbBackup', () => {
 
     it('backs up when the clock went backwards', () => {
         expect(shouldCreateDbBackup(now, now + 1000, 10)).toBe(true)
+    })
+})
+
+describe('countDbBackupsToDelete', () => {
+    it('counts the backups beyond the new maximum', () => {
+        expect(countDbBackupsToDelete(20, 5)).toBe(15)
+        expect(countDbBackupsToDelete(6, 5)).toBe(1)
+    })
+
+    it('deletes nothing when the backups already fit', () => {
+        expect(countDbBackupsToDelete(5, 5)).toBe(0)
+        expect(countDbBackupsToDelete(3, 20)).toBe(0)
+        expect(countDbBackupsToDelete(0, 1)).toBe(0)
     })
 })

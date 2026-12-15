@@ -723,7 +723,7 @@ async function deleteDbBackupsFromIndexedDB(deleteKeys: string[]): Promise<boole
  *
  * @param {number} keep - Maximum number of backups to keep.
  */
-async function pruneDbBackups(keep: number) {
+export async function pruneDbBackups(keep: number) {
     const backups = await getDbBackups()
     const toDelete = backups.slice(keep)
     if (toDelete.length === 0) {

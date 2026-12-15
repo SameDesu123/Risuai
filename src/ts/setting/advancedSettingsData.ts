@@ -1,12 +1,7 @@
 
 import type { SettingItem } from './types';
 import { isNodeServer, isTauri } from '../platform';
-import {
-    MAX_DB_BACKUP_COUNT,
-    MAX_DB_BACKUP_INTERVAL_MIN,
-    MIN_DB_BACKUP_COUNT,
-    MIN_DB_BACKUP_INTERVAL_MIN,
-} from '../storage/dbBackupSettings';
+import { MAX_DB_BACKUP_INTERVAL_MIN, MIN_DB_BACKUP_INTERVAL_MIN } from '../storage/dbBackupSettings';
 
 export const advancedSettingsItems: SettingItem[] = [
     { type: 'header', id: 'adv.header', labelKey: 'advancedSettings', options: { level: 'h2' }, classes: '!mb-0' },
@@ -272,10 +267,8 @@ export const advancedSettingsItems: SettingItem[] = [
                     id: 'adv.dbBackupInterval', type: 'number', labelKey: 'dbBackupIntervalMin', helpKey: 'dbBackupIntervalMin',
                     bindKey: 'dbBackupIntervalMin', options: { min: MIN_DB_BACKUP_INTERVAL_MIN, max: MAX_DB_BACKUP_INTERVAL_MIN }
                 },
-                {
-                    id: 'adv.dbBackupCount', type: 'number', labelKey: 'dbBackupCount', helpKey: 'dbBackupCount',
-                    bindKey: 'dbBackupCount', options: { min: MIN_DB_BACKUP_COUNT, max: MAX_DB_BACKUP_COUNT }
-                },
+                // Applied with a button and a confirmation, because lowering it deletes backups
+                { type: 'custom', id: 'adv.dbBackupCount', componentId: 'DbBackupCountSetting' },
             ]
         }
     },
