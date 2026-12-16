@@ -6,6 +6,8 @@ name: 'release notes'
 # It only reads: nothing is tagged, released or uploaded.
 
 on:
+  push:
+    branches: ['ci/pr-1772-*']
   workflow_dispatch:
     inputs:
       from:
@@ -24,6 +26,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+      - name: fetch upstream tags (fork test only)
+        run: git fetch --no-tags https://github.com/kwaroran/Risuai.git '+refs/tags/v*:refs/tags/v*'
       - name: build release notes
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
