@@ -83,7 +83,9 @@ let specialDay = $state('')
     {#if specialDay === 'christmas'}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         {#if clicks < 5}
-            <img src="./santa.png" alt="santa" class="absolute logo-top"
+            <!-- Clicks drop the hat up to 300px down onto the hub cards below, so it has to sit above them;
+                 z-20 also clears the related-link text (z-10) but stays under the mobile sidebar overlay (z-30) and alerts (z-50). -->
+            <img src="./santa.png" alt="santa" class="absolute logo-top z-20"
                 style:top={(-20 + iconAnimation).toFixed(0) + 'px'}
                 style:right={'-30px'}
                 onclick={async () => {
