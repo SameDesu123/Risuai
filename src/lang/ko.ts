@@ -1583,5 +1583,5 @@ export const languageKorean = {
     hideRelatedLinks: "관련 링크 숨기기",
     externalLinkTitle: "외부 링크를 여시겠습니까?",
     externalLinkOpen: "열기",
-    externalLinkDisclaimer: "외부 사이트의 내용은 Risuai가 책임지지 않습니다.",
+    externalLinkDisclaimer: "링크는 본인의 판단과 책임하에 열어 주세요.",
 } satisfies DeepPartial<typeof import('./en').languageEnglish>
