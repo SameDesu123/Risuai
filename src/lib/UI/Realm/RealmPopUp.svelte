@@ -21,11 +21,11 @@
 
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
-<div class="top-0 left-0 z-50 fixed w-full h-full sm:p-6 bg-black/50 flex justify-center items-center text-textcolor" role="button" tabindex="0" onclick={() => {
+<div class="top-0 left-0 z-50 fixed w-full h-full p-3 sm:p-6 bg-black/50 flex justify-center items-center text-textcolor" role="button" tabindex="0" onclick={() => {
     openedData = null
 }}>
-    <!-- Full screen on phones; on wider screens the card floats with larger corners and an outline -->
-    <div class="max-w-full w-2xl max-h-full bg-darkbg rounded-md sm:rounded-2xl sm:border sm:border-darkborderc sm:shadow-2xl flex flex-col overflow-hidden">
+    <!-- The card floats inside the margin above so its rounded corners stay visible on phones too -->
+    <div class="max-w-full w-2xl max-h-full bg-darkbg rounded-2xl border border-darkborderc shadow-2xl flex flex-col overflow-hidden">
         <div class="flex flex-col min-h-0 overflow-y-auto overflow-x-hidden">
             <!-- Header: the thumbnail and title sit on a blurred copy of the character image -->
             <div class="relative">
