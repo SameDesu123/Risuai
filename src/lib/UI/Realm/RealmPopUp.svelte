@@ -24,62 +24,86 @@
 <div class="top-0 left-0 z-50 fixed w-full h-full bg-black/50 flex justify-center items-center text-textcolor" role="button" tabindex="0" onclick={() => {
     openedData = null
 }}>
-    <div class="p-6 max-w-full bg-darkbg rounded-md flex flex-col gap-4 w-2xl overflow-y-auto max-h-full">
-        <div class="w-full flex flex-col">
-            <h1 class="text-2xl font-bold max-w-full overflow-hidden whitespace-nowrap text-ellipsis">{openedData.name}</h1>
-            {#if openedData.authorname}
-                <span class="text-borderc">Made by {openedData.authorname}</span>
-            {/if}
-            {#if openedData.original}
-                <button class="text-blue-400 text-start" onclick={() => {
-                    const original = openedData.original
-                    openedData = null
-                    getRealmInfo(original)
-                }}>Forked</button>
-            {/if}
-            <div class="flex justify-start gap-4 mt-4">
-                {#if DBState.db.hideAllImages}
-                    <div class="h-36 w-36 rounded-md bg-darkbutton flex items-center justify-center text-textcolor2">
-                        <span class="text-4xl">?</span>
+    <div class="max-w-full w-2xl max-h-full bg-darkbg rounded-md flex flex-col overflow-hidden">
+        <div class="flex flex-col min-h-0 overflow-y-auto overflow-x-hidden">
+            <!-- Header: the thumbnail and title sit on a blurred copy of the character image -->
+            <div class="relative">
+                <div class="absolute inset-0 overflow-hidden" aria-hidden="true">
+                    {#if DBState.db.hideAllImages}
+                        <div class="w-full h-full bg-linear-to-br from-selected/60 to-darkbutton"></div>
+                    {:else}
+                        <img class="w-full h-full object-cover scale-125 blur-2xl opacity-70" alt="" src={`${hubURL}/resource/` + openedData.img}>
+                    {/if}
+                    <div class="absolute inset-0 bg-linear-to-b from-darkbg/0 via-darkbg/50 to-darkbg"></div>
+                </div>
+                <div class="relative flex items-end gap-4 px-6 pt-16">
+                    {#if DBState.db.hideAllImages}
+                        <div class="h-32 w-32 shrink-0 rounded-md bg-darkbutton flex items-center justify-center text-textcolor2 shadow-lg ring-1 ring-textcolor/10">
+                            <span class="text-4xl">?</span>
+                        </div>
+                    {:else}
+                        <img class="h-32 w-32 shrink-0 rounded-md object-top object-cover shadow-lg ring-1 ring-textcolor/10" alt={openedData.name} src={`${hubURL}/resource/` + openedData.img}>
+                    {/if}
+                    <div class="flex flex-col min-w-0 pb-1">
+                        <h1 class="text-2xl font-bold max-w-full overflow-hidden whitespace-nowrap text-ellipsis">{openedData.name}</h1>
+                        {#if openedData.authorname}
+                            <span class="text-textcolor2 truncate">Made by {openedData.authorname}</span>
+                        {/if}
+                        {#if openedData.original}
+                            <button class="text-blue-400 text-start w-fit" onclick={() => {
+                                const original = openedData.original
+                                openedData = null
+                                getRealmInfo(original)
+                            }}>Forked</button>
+                        {/if}
                     </div>
-                {:else}
-                    <img class="h-36 w-36 rounded-md object-top object-cover" alt={openedData.name} src={`${hubURL}/resource/` + openedData.img}>
-                {/if}
-                <MultiLangDisplay value={openedData.desc} markdown={true} />
-            </div>
-            <RealmLicense license={openedData.license}/>
-
-            <div class="flex justify-start gap-2  mt-2">
-                {#each openedData.tags as tag, i}
-                    <div class="text-xs p-1 text-blue-400">{tag}</div>
-                {/each}
-            </div>
-            <div class="flex flex-wrap w-full flex-row gap-1 mt-2">
-                <span class="text-textcolor2" use:tooltip={language.popularityLevelDesc}>
-                    {language.popularityLevel.replace('{}', openedData.download.toString())}
-                </span>
-                
-                <div class="border-l-selected border-l ml-1 mr-1"></div>
-                {#if openedData.hasEmotion}
-                    <button class="text-textcolor2 hover:text-green-500 transition-colors" onclick={((e) => {
-                        alertNormal("This character includes emotion images")
-                    })}><SmileIcon /></button>
-                {/if}
-                {#if openedData.hasAsset}
-                    <button class="text-textcolor2 hover:text-green-500 transition-colors" onclick={((e) => {
-                        alertNormal("This character includes additional Assets")
-                    })}><ImageIcon /></button>
-                {/if}
-                {#if openedData.hasLore}
-                    <button class="text-textcolor2 hover:text-green-500 transition-colors" onclick={((e) => {
-                        alertNormal("This character includes lorebook")
-                    })}><BookIcon /></button>
-                {/if}
+                </div>
             </div>
 
+            <div class="flex flex-col px-6 pt-3 pb-4 min-w-0">
+                <!-- Tags, then popularity and contents; on narrow screens the two parts take a line each -->
+                <div class="flex flex-col sm:flex-row sm:items-center gap-x-3 gap-y-1 text-sm">
+                    {#if openedData.tags.length > 0}
+                        <div class="flex flex-wrap gap-x-3 gap-y-1">
+                            {#each openedData.tags as tag}
+                                <span class="text-blue-400">{tag}</span>
+                            {/each}
+                        </div>
+                        <div class="hidden sm:block border-l border-l-selected h-4 shrink-0"></div>
+                    {/if}
+                    <div class="flex items-center gap-3 shrink-0">
+                        <span class="text-textcolor2" use:tooltip={language.popularityLevelDesc}>
+                            {language.popularityLevel.replace('{}', openedData.download.toString())}
+                        </span>
+                        {#if openedData.hasEmotion || openedData.hasAsset || openedData.hasLore}
+                            <div class="border-l border-l-selected h-4"></div>
+                        {/if}
+                        {#if openedData.hasEmotion}
+                            <button class="text-textcolor2 hover:text-green-500 transition-colors" onclick={((e) => {
+                                alertNormal("This character includes emotion images")
+                            })}><SmileIcon size={20} /></button>
+                        {/if}
+                        {#if openedData.hasAsset}
+                            <button class="text-textcolor2 hover:text-green-500 transition-colors" onclick={((e) => {
+                                alertNormal("This character includes additional Assets")
+                            })}><ImageIcon size={20} /></button>
+                        {/if}
+                        {#if openedData.hasLore}
+                            <button class="text-textcolor2 hover:text-green-500 transition-colors" onclick={((e) => {
+                                alertNormal("This character includes lorebook")
+                            })}><BookIcon size={20} /></button>
+                        {/if}
+                    </div>
+                </div>
+
+                <div class="mt-3 min-w-0">
+                    <MultiLangDisplay value={openedData.desc} markdown={true} />
+                </div>
+                <RealmLicense license={openedData.license}/>
+            </div>
         </div>
 
-        <div class="flex flex-row-reverse gap-2">
+        <div class="flex flex-row-reverse gap-2 px-6 py-4 border-t border-darkborderc shrink-0">
             {#if openedData.creator && (DBState.db.account?.token?.split('-') ?? [])[1] !== openedData.creator}
                 <button class="text-textcolor2 hover:text-red-500" use:tooltip={language.blockRealmCreator} onclick={async (e) => {
                     e.stopPropagation()
