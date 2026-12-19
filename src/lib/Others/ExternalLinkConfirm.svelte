@@ -107,7 +107,8 @@
         <h1 id="external-link-confirm-title" class="m-0 text-sm font-semibold text-textcolor">
             {language.externalLinkTitle}
         </h1>
-        <p class="mt-2 mb-0 max-h-24 overflow-y-auto text-sm text-textcolor2 break-all select-text">
+        <!-- Main text colour, softened: textcolor2 is too faint to read the path on darkbg -->
+        <p class="mt-2 mb-0 max-h-24 overflow-y-auto text-sm text-textcolor/75 break-all select-text">
             {#if urlParts}
                 {urlParts.before}<strong class="font-semibold text-textcolor">{urlParts.host}</strong>{urlParts.after}
             {:else}
