@@ -404,7 +404,7 @@ async function fetchRealmInfo(realmPath: string): Promise<hubType> {
         throw new Error(await res.text())
     }
 
-    return await res.json()
+    return normalizeHubCard(await res.json())
 }
 
 function canAccessRealmCreator(creator?: string): boolean {
@@ -1829,6 +1829,12 @@ export type hubType = {
 
 export let hubAdditionalHTML = ''
 
+// The Realm server sends the lorebook flag as `haslore`, so `hasLore` would
+// otherwise always be missing and the lorebook icon never shown
+function normalizeHubCard(card: hubType & { haslore?: boolean }): hubType {
+    return { ...card, hasLore: card.hasLore ?? !!card.haslore }
+}
+
 export async function getRisuHub(arg:{
     search:string,
     page:number,
@@ -1848,7 +1854,7 @@ export async function getRisuHub(arg:{
             return []
         }
         const jso = await da.json()
-        const cards:hubType[] = Array.isArray(jso) ? jso : jso.cards
+        const cards:hubType[] = (Array.isArray(jso) ? jso : jso.cards).map(normalizeHubCard)
         if(!Array.isArray(jso)){
             hubAdditionalHTML = jso.additionalHTML || hubAdditionalHTML
         }
