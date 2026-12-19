@@ -154,17 +154,17 @@
             </div>
 
             <div class="flex flex-col px-5 sm:px-6 pt-3 pb-5 min-w-0">
-                <!-- Tags, then popularity and contents; on narrow screens the two parts take a line each -->
-                <div class="flex flex-col sm:flex-row sm:items-center gap-x-3 gap-y-1.5 text-sm">
+                <!-- Tags on a line of their own, so any number of them wraps without pushing the stats around -->
+                <div class="flex flex-col gap-y-1.5 text-sm min-w-0">
                     {#if openedData.tags.length > 0}
-                        <div class="flex flex-wrap gap-x-3 gap-y-1">
+                        <div class="flex flex-wrap gap-x-3 gap-y-1 min-w-0">
                             {#each openedData.tags as tag}
-                                <span class="text-blue-400">{tag}</span>
+                                <!-- A tag with no hyphen to break at still wraps instead of running off the card -->
+                                <span class="text-blue-400 min-w-0 wrap-anywhere">{tag}</span>
                             {/each}
                         </div>
-                        <div class="hidden sm:block border-l border-l-selected h-4 shrink-0"></div>
                     {/if}
-                    <div class="flex items-center gap-2 shrink-0">
+                    <div class="flex items-center gap-2">
                         <span class="text-textcolor2" use:tooltip={language.popularityLevelDesc}>
                             {language.popularityLevel.replace('{}', openedData.download.toString())}
                         </span>
