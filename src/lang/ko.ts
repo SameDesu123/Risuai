@@ -1581,7 +1581,6 @@ export const languageKorean = {
     comfyWorkflow: "워크플로 (API)",
     comfyWorkflowInvalidJson: "올바르지 않은 워크플로 파일입니다. 유효한 JSON이어야 합니다.",
     hideRelatedLinks: "관련 링크 숨기기",
-    externalLinkTitle: "외부 링크 열기",
-    externalLinkDesc: "Risuai 밖으로 나가는 링크입니다. 아래 주소를 확인하고, 신뢰할 수 있는 사이트일 때만 계속하세요.",
-    externalLinkOpen: "링크 열기",
+    externalLinkTitle: "외부 링크를 여시겠습니까?",
+    externalLinkOpen: "열기",
 } satisfies DeepPartial<typeof import('./en').languageEnglish>
