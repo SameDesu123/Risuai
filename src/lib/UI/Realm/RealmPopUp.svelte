@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { BanIcon, BookIcon, FlagIcon, ImageIcon, PaperclipIcon, SmileIcon, TrashIcon, XIcon } from "@lucide/svelte";
+    import { BanIcon, BookIcon, ChevronUpIcon, FlagIcon, ImageIcon, PaperclipIcon, SmileIcon, TrashIcon, XIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { alertConfirm, alertInput, alertNormal } from "src/ts/alert";
     import { hubURL, type hubType, downloadRisuHub, getRealmInfo } from "src/ts/characterCards";
@@ -21,6 +21,15 @@
     const imageURL = $derived(`${hubURL}/resource/` + openedData.img)
     const isOwnCharacter = $derived((DBState.db.account?.token?.split('-') ?? [])[1] === openedData.creator)
     const hasContents = $derived(openedData.hasEmotion || openedData.hasAsset || openedData.hasLore)
+
+    // Long tag lists start folded behind a "+N" button. A list only one tag over
+    // the limit is shown whole, since the button would take that tag's place anyway.
+    // Keyed by id so the next character opened here starts folded again.
+    const TAG_PREVIEW_COUNT = 6
+    let tagsExpandedFor = $state<string | null>(null)
+    const tagsFoldable = $derived(openedData.tags.length > TAG_PREVIEW_COUNT + 1)
+    const tagsExpanded = $derived(tagsExpandedFor === openedData.id)
+    const visibleTags = $derived(tagsFoldable && !tagsExpanded ? openedData.tags.slice(0, TAG_PREVIEW_COUNT) : openedData.tags)
 
     // Close only when a press both starts and ends on the backdrop, so selecting
     // text inside the card and releasing outside it does not close the popup
@@ -158,10 +167,25 @@
                 <div class="flex flex-col gap-y-1.5 text-sm min-w-0">
                     {#if openedData.tags.length > 0}
                         <div class="flex flex-wrap gap-x-3 gap-y-1 min-w-0">
-                            {#each openedData.tags as tag}
+                            {#each visibleTags as tag}
                                 <!-- A tag with no hyphen to break at still wraps instead of running off the card -->
                                 <span class="text-blue-400 min-w-0 wrap-anywhere">{tag}</span>
                             {/each}
+                            {#if tagsFoldable}
+                                <!-- One button for both states keeps keyboard focus in place; the ::after box widens the touch area without reaching the stats row below -->
+                                <button
+                                    class="relative self-center flex items-center h-5 px-1.5 rounded-md bg-textcolor/10 text-xs font-semibold text-textcolor2 hover:bg-textcolor/15 hover:text-textcolor transition-colors after:absolute after:-inset-x-1.5 after:-inset-y-1"
+                                    aria-expanded={tagsExpanded}
+                                    aria-label={tagsExpanded ? 'Show fewer tags' : `Show ${openedData.tags.length - TAG_PREVIEW_COUNT} more tags`}
+                                    onclick={() => { tagsExpandedFor = tagsExpanded ? null : openedData.id }}
+                                >
+                                    {#if tagsExpanded}
+                                        <ChevronUpIcon size={14} />
+                                    {:else}
+                                        +{openedData.tags.length - TAG_PREVIEW_COUNT}
+                                    {/if}
+                                </button>
+                            {/if}
                         </div>
                     {/if}
                     <div class="flex items-center gap-2">
