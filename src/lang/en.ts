@@ -1771,6 +1771,9 @@ export const languageEnglish = {
     comfyWorkflow: "Workflow (API)",
     comfyWorkflowInvalidJson: "Invalid workflow file. It must be a valid JSON.",
     hideRelatedLinks: "Hide Related Links",
+    externalLinkTitle: "Open External Link",
+    externalLinkDesc: "This link leads outside Risuai. Check the address below and continue only if you trust the site.",
+    externalLinkOpen: "Open Link",
 } satisfies I18nTranslation;
 
 type I18nTranslationFunction = (...args: any[]) => string;
