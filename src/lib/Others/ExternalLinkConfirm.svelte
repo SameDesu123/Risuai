@@ -115,6 +115,8 @@
                 {url}
             {/if}
         </p>
+        <!-- One step quieter than the address, but still above 4.5:1 in both themes -->
+        <p class="mt-2 mb-0 text-xs text-textcolor/65">{language.externalLinkDisclaimer}</p>
         <form method="dialog" class="mt-3 flex items-center gap-2">
             <button type="button" class="{outlinedClass} mr-auto px-2" title={language.copy} aria-label={language.copy} onclick={copyLink}>
                 {#if copied}

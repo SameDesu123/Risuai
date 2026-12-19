@@ -1773,6 +1773,7 @@ export const languageEnglish = {
     hideRelatedLinks: "Hide Related Links",
     externalLinkTitle: "Open this external link?",
     externalLinkOpen: "Open",
+    externalLinkDisclaimer: "Risuai is not responsible for the content of external sites.",
 } satisfies I18nTranslation;
 
 type I18nTranslationFunction = (...args: any[]) => string;
