@@ -746,7 +746,6 @@ export const languageGerman = {
     "otherBots": "Hilfs-KIs",
     "user": "Benutzer",
     "additionalAssets": "Zusätzliche Medien",
-    "searchAssets": "Medien durchsuchen...",
     "noMatchingAssets": "Keine passenden Medien",
     "editDisplay": "Anzeige bearbeiten",
     "community": "Gemeinschaft",

@@ -1,11 +1,12 @@
 <script lang="ts">
     import { untrack, type Snippet } from 'svelte';
-    import { ChevronLeftIcon, ChevronRightIcon, ChevronsLeftIcon, ChevronsRightIcon, PlusIcon, SearchIcon, TrashIcon, XIcon } from '@lucide/svelte';
+    import { ChevronLeftIcon, ChevronRightIcon, ChevronsLeftIcon, ChevronsRightIcon, PlusIcon, TrashIcon } from '@lucide/svelte';
     import { language } from 'src/lang';
     import { DBState } from 'src/ts/stores.svelte';
     import { getFileSrc, saveAsset } from 'src/ts/globalApi.svelte';
     import { selectMultipleFile } from 'src/ts/util';
     import TextInput from '../UI/GUI/TextInput.svelte';
+    import NumberInput from '../UI/GUI/NumberInput.svelte';
 
     type Asset = [string, string, string]
 
@@ -55,6 +56,12 @@
     const currentPage = $derived(Math.min(Math.max(page, 0), pageCount - 1))
     const visible = $derived(matched.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE))
 
+    // Value of the page number field, kept in step with the page actually shown.
+    let pageField = $state(1)
+    $effect.pre(() => {
+        pageField = currentPage + 1
+    })
+
     // Go back to the first page whenever another asset list (another character or module) is shown.
     let lastAssets: Asset[] | undefined = undefined
     $effect.pre(() => {
@@ -94,10 +101,11 @@
     }
 
     function goToPage(target: number) {
-        if (!Number.isFinite(target)) {
-            return
+        if (Number.isFinite(target)) {
+            page = Math.min(Math.max(Math.trunc(target), 0), pageCount - 1)
         }
-        page = Math.min(Math.max(Math.trunc(target), 0), pageCount - 1)
+        // Show the clamped page even when it equals the one already shown.
+        pageField = currentPage + 1
     }
 
     async function addAssets() {
@@ -130,30 +138,19 @@
 </script>
 
 {#snippet pager()}
-    <div class="flex items-center justify-center gap-1 text-textcolor2 risu-asset-pager">
-        <button class="p-1 rounded-sm hover:text-textcolor disabled:opacity-40 disabled:pointer-events-none" disabled={currentPage === 0} onclick={() => goToPage(0)} aria-label="First page">
+    <div class="flex items-center justify-center gap-1 text-textcolor2 risu-icon-row risu-asset-pager">
+        <button class="hover:text-textcolor disabled:opacity-40 disabled:pointer-events-none" disabled={currentPage === 0} onclick={() => goToPage(0)} aria-label="First page">
             <ChevronsLeftIcon size={18} />
         </button>
-        <button class="p-1 rounded-sm hover:text-textcolor disabled:opacity-40 disabled:pointer-events-none" disabled={currentPage === 0} onclick={() => goToPage(currentPage - 1)} aria-label="Previous page">
+        <button class="hover:text-textcolor disabled:opacity-40 disabled:pointer-events-none" disabled={currentPage === 0} onclick={() => goToPage(currentPage - 1)} aria-label="Previous page">
             <ChevronLeftIcon size={18} />
         </button>
-        <input
-            type="number"
-            min="1"
-            max={pageCount}
-            value={currentPage + 1}
-            onchange={(e) => {
-                goToPage(Number(e.currentTarget.value) - 1)
-                e.currentTarget.value = String(currentPage + 1)
-            }}
-            class="risu-field w-16 text-center text-sm text-textcolor bg-transparent border border-darkborderc rounded-control py-0.5 focus:border-borderc focus:outline-hidden"
-            aria-label="Page"
-        />
+        <NumberInput size="sm" className="w-16 text-center" min={1} max={pageCount} bind:value={pageField} onChange={() => goToPage(Number(pageField) - 1)} />
         <span class="text-sm whitespace-nowrap">/ {pageCount}</span>
-        <button class="p-1 rounded-sm hover:text-textcolor disabled:opacity-40 disabled:pointer-events-none" disabled={currentPage >= pageCount - 1} onclick={() => goToPage(currentPage + 1)} aria-label="Next page">
+        <button class="hover:text-textcolor disabled:opacity-40 disabled:pointer-events-none" disabled={currentPage >= pageCount - 1} onclick={() => goToPage(currentPage + 1)} aria-label="Next page">
             <ChevronRightIcon size={18} />
         </button>
-        <button class="p-1 rounded-sm hover:text-textcolor disabled:opacity-40 disabled:pointer-events-none" disabled={currentPage >= pageCount - 1} onclick={() => goToPage(pageCount - 1)} aria-label="Last page">
+        <button class="hover:text-textcolor disabled:opacity-40 disabled:pointer-events-none" disabled={currentPage >= pageCount - 1} onclick={() => goToPage(pageCount - 1)} aria-label="Last page">
             <ChevronsRightIcon size={18} />
         </button>
     </div>
@@ -161,22 +158,7 @@
 
 <div class="w-full max-w-full border border-selected rounded-md p-2 mt-2 risu-panel risu-asset-list">
     <div class="flex items-center gap-2">
-        <div class="relative flex-1 min-w-0">
-            <SearchIcon size={16} class="absolute left-2 top-1/2 -translate-y-1/2 text-textcolor2 pointer-events-none" />
-            <input
-                type="text"
-                autocomplete="off"
-                placeholder={language.searchAssets}
-                bind:value={query}
-                oninput={() => { page = 0 }}
-                class="risu-field w-full text-sm text-textcolor bg-transparent border border-darkborderc rounded-control pl-8 pr-8 py-1 focus:border-borderc focus:ring-2 focus:ring-borderc focus:outline-hidden transition-colors duration-200"
-            />
-            {#if query}
-                <button class="absolute right-2 top-1/2 -translate-y-1/2 text-textcolor2 hover:text-textcolor" onclick={() => { query = ''; page = 0 }} aria-label="Clear search">
-                    <XIcon size={16} />
-                </button>
-            {/if}
-        </div>
+        <TextInput size="sm" className="flex-1 min-w-0" placeholder={language.search} bind:value={query} oninput={() => { page = 0 }} />
         <span class="text-xs text-textcolor2 whitespace-nowrap">
             {#if query.trim()}
                 {matched.length} / {assets?.length ?? 0}

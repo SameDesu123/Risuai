@@ -746,7 +746,6 @@ export const languageSpanish = {
     "otherBots": "Otros Bots",
     "user": "Usuario",
     "additionalAssets": "Activos Adicionales",
-    "searchAssets": "Buscar activos...",
     "noMatchingAssets": "No hay activos coincidentes",
     "editDisplay": "Modificar Visualización",
     "community": "Comunidad",

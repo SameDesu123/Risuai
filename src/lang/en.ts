@@ -926,7 +926,6 @@ export const languageEnglish = {
     otherBots: "Other Bots",
     user: "User",
     additionalAssets: "Additional Assets",
-    searchAssets: "Search assets...",
     noMatchingAssets: "No matching assets",
     editDisplay: "Modify Display",
     community: "Community",

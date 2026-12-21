@@ -746,7 +746,6 @@ export const languageChinese = {
     "otherBots": "其他机器人",
     "user": "用户",
     "additionalAssets": "额外资源",
-    "searchAssets": "搜索资源...",
     "noMatchingAssets": "没有匹配的资源",
     "editDisplay": "修改显示",
     "community": "社区",
