@@ -138,20 +138,20 @@
 </script>
 
 {#snippet pager()}
-    <div class="flex items-center justify-center gap-1 text-textcolor2 risu-icon-row risu-asset-pager">
+    <div class="flex items-stretch justify-center gap-1 text-textcolor2 risu-icon-row risu-asset-pager">
         <button class="hover:text-textcolor disabled:opacity-40 disabled:pointer-events-none" disabled={currentPage === 0} onclick={() => goToPage(0)} aria-label="First page">
-            <ChevronsLeftIcon size={18} />
+            <ChevronsLeftIcon size={20} />
         </button>
         <button class="hover:text-textcolor disabled:opacity-40 disabled:pointer-events-none" disabled={currentPage === 0} onclick={() => goToPage(currentPage - 1)} aria-label="Previous page">
-            <ChevronLeftIcon size={18} />
+            <ChevronLeftIcon size={20} />
         </button>
-        <NumberInput size="sm" className="w-16 text-center" min={1} max={pageCount} bind:value={pageField} onChange={() => goToPage(Number(pageField) - 1)} />
-        <span class="text-sm whitespace-nowrap">/ {pageCount}</span>
+        <NumberInput size="sm" className="w-16 shrink-0 text-center" min={1} max={pageCount} bind:value={pageField} onChange={() => goToPage(Number(pageField) - 1)} />
+        <span class="self-center text-sm whitespace-nowrap">/ {pageCount}</span>
         <button class="hover:text-textcolor disabled:opacity-40 disabled:pointer-events-none" disabled={currentPage >= pageCount - 1} onclick={() => goToPage(currentPage + 1)} aria-label="Next page">
-            <ChevronRightIcon size={18} />
+            <ChevronRightIcon size={20} />
         </button>
         <button class="hover:text-textcolor disabled:opacity-40 disabled:pointer-events-none" disabled={currentPage >= pageCount - 1} onclick={() => goToPage(pageCount - 1)} aria-label="Last page">
-            <ChevronsRightIcon size={18} />
+            <ChevronsRightIcon size={20} />
         </button>
     </div>
 {/snippet}
@@ -240,5 +240,19 @@
     .asset-table td {
         overflow: hidden;
         text-overflow: ellipsis;
+    }
+
+    /* Page buttons take the height of the page field next to them, so they are easy to tap
+       without making the row taller. This also replaces the 2rem size that the aurora theme
+       gives icon rows (both class names are needed to outrank that rule). On narrow sidebars
+       they may get a little narrower, down to 1.5rem. */
+    .risu-asset-pager.risu-icon-row > button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 1 1.875rem;
+        min-width: 1.5rem;
+        height: auto;
+        padding: 0;
     }
 </style>
