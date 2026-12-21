@@ -1438,7 +1438,7 @@ export const languageChinese = {
     "newMessageButtonFloatingCircle": "悬浮圆 (右下角)",
     "newMessageButtonBottomCenter": "底部居中 (默认)",
     "newMessage": "新消息",
-    "disableMessage": "不发送给 AI",
+    "disableMessage": "仅此条不发送给 AI",
     "newMessageButtonBottomLeft": "左下角",
     "newMessageButtonBottomRight": "右下角",
     "alwaysScrollToNewMessage": "始终滚动到新消息（忽略滚动位置）",

@@ -1439,7 +1439,7 @@ export const languageGerman = {
     "newMessageButtonBottomRight": "Unten rechts",
     "newMessageButtonBottomCenter": "Unten Mitte (Standard)",
     "newMessageButtonFloatingCircle": "Schwebender Kreis (unten rechts)",
-    "disableMessage": "Von KI ausschließen",
+    "disableMessage": "Nur diese von KI ausschließen",
     "alwaysScrollToNewMessage": "Immer zu neuen Nachrichten scrollen (Scrollposition ignorieren)",
     "disableAbove": "Bis hier von KI ausschließen",
     "autoScrollToNewMessage": "Automatisch zu neuen Nachrichten scrollen",

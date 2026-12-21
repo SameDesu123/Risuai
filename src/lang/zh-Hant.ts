@@ -1603,7 +1603,7 @@ export const languageChineseTraditional = {
     "branch": "分支",
     "branchedText": "此對話由 {} 分支而來",
     "loadMore": "載入更多",
-    "disableMessage": "不傳送給 AI",
+    "disableMessage": "僅此則不傳送給 AI",
     "disableAbove": "此處及之前不傳送給 AI",
     "autoScrollToNewMessage": "自動捲動至新訊息",
     "alwaysScrollToNewMessage": "永遠捲動至新訊息（忽略目前捲動位置）",

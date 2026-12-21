@@ -1682,7 +1682,7 @@ export const languageEnglish = {
     branch: "Branch",
     branchedText: "This chat has been branched from {}.",
     loadMore: "Load More",
-    disableMessage: "Exclude from AI",
+    disableMessage: "Exclude Only This from AI",
     disableAbove: "Exclude Up to Here from AI",
     messageActions: "Message Buttons",
     messageActionsAlways: "Always Visible",

@@ -1440,7 +1440,7 @@ export const languageVietnamese = {
     "newMessageButtonStyle": "Kiểu nút tin nhắn mới",
     "disableAbove": "Không gửi cho AI đến đây",
     "newMessageButtonBottomRight": "Dưới cùng bên phải",
-    "disableMessage": "Không gửi cho AI",
+    "disableMessage": "Chỉ tin này không gửi cho AI",
     "newMessageButtonFloatingCircle": "Vòng tròn nổi (Góc dưới bên phải)",
     "newMessageButtonBottomLeft": "Phía dưới bên trái",
     "newMessageButtonBottomCenter": "Dưới cùng ở giữa (Mặc định)",

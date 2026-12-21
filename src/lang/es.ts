@@ -1440,7 +1440,7 @@ export const languageSpanish = {
     "newMessageButtonBottomRight": "Abajo a la derecha",
     "newMessageButtonBottomCenter": "Centro inferior (predeterminado)",
     "autoScrollToNewMessage": "Desplazamiento automático al nuevo mensaje",
-    "disableMessage": "Excluir de la IA",
+    "disableMessage": "Excluir solo este de la IA",
     "newMessageButtonStyle": "Estilo del botón de nuevo mensaje",
     "alwaysScrollToNewMessage": "Desplazarse siempre al nuevo mensaje (ignorar la posición de desplazamiento)",
     "newMessageButtonTopBar": "Barra superior",
