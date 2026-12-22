@@ -1,5 +1,6 @@
 import {
     writeFile,
+    copyFile,
     BaseDirectory,
     readFile,
     exists,
@@ -560,7 +561,11 @@ export async function saveDb() {
             const dbData = new Uint8Array(encoded)
             if (isTauri) {
                 await writeFile('database/database.bin', dbData, { baseDir: BaseDirectory.AppData });
-                await writeFile(`database/dbbackup-${(Date.now() / 100).toFixed()}.bin`, dbData, { baseDir: BaseDirectory.AppData });
+                // Copied by the OS, so the whole database is not sent to the Rust side a second time
+                await copyFile('database/database.bin', `database/dbbackup-${(Date.now() / 100).toFixed()}.bin`, {
+                    fromPathBaseDir: BaseDirectory.AppData,
+                    toPathBaseDir: BaseDirectory.AppData
+                });
             }
             else {
 
@@ -2118,7 +2123,8 @@ export async function fetchNative(url: string, arg: {
                 headers: JSON.stringify(headers),
                 body: realBody ? Buffer.from(realBody).toString('base64') : '',
                 method: arg.method,
-                timeout_secs: arg.requestTimeoutMs ? Math.max(1, Math.ceil(arg.requestTimeoutMs / 1000)) : undefined
+                // Tauri maps camelCase keys to the snake_case Rust arguments
+                timeoutSecs: arg.requestTimeoutMs ? Math.max(1, Math.ceil(arg.requestTimeoutMs / 1000)) : undefined
             }).then((res) => {
                 if (cancelled) {
                     return
