@@ -50,6 +50,9 @@
       {
         "fullscreen": false,
         "resizable": true,
+        "maximized": true,
+        "theme": "Dark",
+        "backgroundColor": "#101828",
         "title": "Risuai",
         "width": 1024,
         "height": 768,

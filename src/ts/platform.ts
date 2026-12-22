@@ -77,6 +77,18 @@ export function isMacOS(): boolean {
     return getBrowserOSName() === "macOS"
 }
 
+/** True only in the Windows desktop app, not in a browser on Windows. */
+export function isWindowsApp(): boolean {
+    if (!isTauri) {
+        return false
+    }
+    try {
+        return tauriOs.type() === "windows"
+    } catch {
+        return getBrowserOSName() === "Windows"
+    }
+}
+
 function getBrowserOSName(): string {
     const uaPlatform = browserNavigator.userAgentData?.platform
     if (uaPlatform) {

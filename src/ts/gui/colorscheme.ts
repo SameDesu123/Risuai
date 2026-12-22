@@ -6,6 +6,8 @@ import { alertError } from "../alert";
 import { isLite } from "../lite";
 import { CustomCSSStore, DBState, SafeModeStore } from "../stores.svelte";
 import { normalizeRadiusScale, updateRadiusScale } from "./radius";
+import { isTauri, isWindowsApp } from "../platform";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 export interface ColorScheme{
     bgcolor: string;
@@ -283,7 +285,21 @@ export function updateColorScheme(){
         document.documentElement.style.setProperty("--risu-theme-darkborderc", colorScheme.darkBorderc);
         document.documentElement.style.setProperty("--risu-theme-darkbutton", colorScheme.darkbutton);
         ColorSchemeTypeStore.set(colorScheme.type)
+        updateNativeWindowTheme(colorScheme)
     } catch (error) {}
+}
+
+/** Makes the title bar, and the window behind the page, follow the color scheme. */
+function updateNativeWindowTheme(colorScheme: ColorScheme){
+    if(!isTauri){
+        return
+    }
+    const appWindow = getCurrentWebviewWindow()
+    // Cosmetic only, and mobile has no title bar, so failures are ignored
+    appWindow.setTheme(colorScheme.type).catch(() => {})
+    if(/^#[0-9a-f]{6}$/i.test(colorScheme.bgcolor)){
+        appWindow.setBackgroundColor(colorScheme.bgcolor as `#${string}`).catch(() => {})
+    }
 }
 
 export function changeColorSchemeType(type: 'light'|'dark'){
@@ -406,7 +422,7 @@ export function updateTextThemeAndCSS(){
 
     switch(db.font){
         case "default":{
-            root.style.setProperty('--risu-font-family', 'Arial, sans-serif');
+            root.style.setProperty('--risu-font-family', isWindowsApp() ? '"Segoe UI", Arial, sans-serif' : 'Arial, sans-serif');
             break
         }
         case "timesnewroman":{

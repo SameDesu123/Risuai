@@ -1,0 +1,32 @@
+{
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": ["risum"],
+        "description": "Risuai Module"
+      },
+      {
+        "ext": ["risup"],
+        "description": "Risuai Preset"
+      },
+      {
+        "ext": ["charx"],
+        "description": "Character Card (CharX)"
+      }
+    ],
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "languages": [
+          "English",
+          "Korean",
+          "Japanese",
+          "SimpChinese",
+          "TradChinese",
+          "German",
+          "Spanish"
+        ]
+      }
+    }
+  }
+}
