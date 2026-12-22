@@ -4,7 +4,7 @@ import { forageStorage, getUncleanables, openURL } from "../globalApi.svelte";
 import { isTauri } from "src/ts/platform"
 import { BaseDirectory, exists, readFile, readDir, writeFile } from "@tauri-apps/plugin-fs";
 import { language } from "../../lang";
-import { relaunch } from '@tauri-apps/plugin-process';
+import { relaunchApp } from '../relaunch';
 import { sleep } from "../util";
 import { hubURL } from "../characterCards";
 import { decodeRisuSave, encodeRisuSave } from "../storage/risuSave";
@@ -431,7 +431,7 @@ async function loadDriveData(ACCESS_TOKEN:string, mode: 'backup'|'sync'):Promise
             await writeFile('database/database.bin', dbData, {baseDir: BaseDirectory.AppData})
             lastSaved = Date.now()
             localStorage.setItem('risu_lastsaved', `${lastSaved}`)
-            relaunch()
+            relaunchApp()
             alertStore.set({
                 type: "wait",
                 msg: "Success, Refreshing your app."

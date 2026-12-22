@@ -2,10 +2,13 @@ import { alertConfirm, alertSelect, alertWait } from "./alert";
 import { language } from "../lang";
 import {
     check,
+    type Update,
 } from '@tauri-apps/plugin-updater'
 import { relaunch } from '@tauri-apps/plugin-process'
 
 const UPDATE_REMINDER_KEY = 'risu_update_reminder'
+/** The app does not open until the check is done, and check() has no time limit of its own */
+const UPDATE_CHECK_TIMEOUT_MS = 5000
 
 interface UpdateReminder {
     until: number
@@ -43,14 +46,28 @@ function isUpdateReminderActive(): boolean {
     return false
 }
 
-export async function checkRisuUpdate(){
+/** Looks for an update. Never rejects: a failed check counts as no update. */
+export async function startUpdateCheck(): Promise<Update | null> {
+    if (isUpdateReminderActive()) {
+        return null
+    }
     try {
-        const checked = await check()     
-        if(checked){
-            if (isUpdateReminderActive()) {
-                return
-            }
+        return await check({ timeout: UPDATE_CHECK_TIMEOUT_MS })
+    } catch (error) {
+        console.error(error)
+        return null
+    }
+}
 
+/**
+ * Asks the user about the update that startUpdateCheck found.
+ * Keep this before saveDb() starts: on Windows the installer ends the app at once,
+ * which could cut a save short.
+ */
+export async function checkRisuUpdate(updateCheck: Promise<Update | null>){
+    try {
+        const checked = await updateCheck
+        if(checked){
             const conf = await alertConfirm(language.newVersion)
             if(conf){
                 clearUpdateReminder()

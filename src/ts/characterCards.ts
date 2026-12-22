@@ -16,8 +16,6 @@ import { PngChunk } from "./pngChunk"
 import type { OnnxModelFiles } from "./process/transformers"
 import { CharXImporter, CharXSkippableChecker, CharXWriter } from "./process/processzip"
 import { exportModuleLegacy, readModule, type RisuModule } from "./process/modules"
-import { readFile } from "@tauri-apps/plugin-fs"
-import { onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { AccountStorage } from "./storage/accountStorage"
 import { filterBlockedRealmCards, isRealmCreatorBlocked } from "./realmBlocking"
 import { normalizeOnboarding } from "./onboarding"
@@ -437,6 +435,36 @@ export const getRealmInfo = async (realmPath:string) => {
 
 export const showRealmInfoStore:Writable<null|hubType> = writable(null)
 
+/** Imports a character card, preset or module, chosen by the file extension. */
+export async function importFile(name:string, data:Uint8Array) {
+    if(name.endsWith('.charx') || name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.png')){
+        await importCharacterProcess({
+            name: name,
+            data: data
+        })
+        return
+    }
+    if(name.endsWith('.risupreset') || name.endsWith('.risup')){
+        await importPreset({
+            name: name,
+            data: data
+        })
+        SettingsMenuIndex.set(1)
+        settingsOpen.set(true)
+        alertNormal(language.successImport)
+        return
+    }
+    if(name.endsWith('risum')){
+        const md = await readModule(Buffer.from(data))
+        md.id = v4()
+        DBState.db.modules.push(md)
+        alertNormal(language.successImport)
+        SettingsMenuIndex.set(14)
+        settingsOpen.set(true)
+        return
+    }
+}
+
 export async function characterURLImport() {
     const realmPath = (new URLSearchParams(location.search)).get('realm')
     try {
@@ -574,61 +602,6 @@ export async function characterURLImport() {
                 handleFiles(files)
             }
         });
-    }
-
-    if("tauriOpenedFiles" in window){
-        //@ts-expect-error tauriOpenedFiles is custom Tauri property, not defined in Window interface
-        const files:string[] = window.tauriOpenedFiles
-        if(files){
-            for(const file of files){
-                const data = await readFile(file)
-                await importFile(file, data)
-            }
-        }
-    }
-    
-    if(isTauri){
-        await onOpenUrl((urls) => {
-            for(const url of urls){
-                const splited = url.split('/')
-                const id = splited[splited.length - 1]
-                const type = splited[splited.length - 2]
-                switch(type){
-                    case 'realm':{
-                        downloadRisuHub(id)
-                    }
-                }
-            }
-        })
-    }
-
-    async function importFile(name:string, data:Uint8Array) {
-        if(name.endsWith('.charx') || name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.png')){
-            await importCharacterProcess({
-                name: name,
-                data: data
-            })
-            return
-        }
-        if(name.endsWith('.risupreset') || name.endsWith('.risup')){
-            await importPreset({
-                name: name,
-                data: data
-            })
-            SettingsMenuIndex.set(1)
-            settingsOpen.set(true)
-            alertNormal(language.successImport)
-            return
-        }
-        if(name.endsWith('risum')){
-            const md = await readModule(Buffer.from(data))
-            md.id = v4()
-            DBState.db.modules.push(md)
-            alertNormal(language.successImport)
-            SettingsMenuIndex.set(14)
-            settingsOpen.set(true)
-            return
-        }
     }
 
     function getFileName(res : Response) : string {

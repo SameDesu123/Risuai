@@ -11,13 +11,13 @@ import { changeFullscreen, checkNullish, sleep } from "./util"
 import { v4 as uuidv4 } from 'uuid';
 import { get } from "svelte/store";
 import { setDatabase, defaultSdDataFunc, getDatabase } from "./storage/database.svelte";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { checkRisuUpdate } from "./update";
+import { checkRisuUpdate, startUpdateCheck } from "./update";
 import { MobileGUI, botMakerMode, selectedCharID, loadedStore, DBState, LoadingStatusState } from "./stores.svelte";
 import { loadPlugins } from "./plugins/plugins.svelte";
 import { alertError, alertMd, alertTOS, waitAlert, alertConfirm, alertInput } from "./alert";
 import { checkDriverInit } from "./drive/drive";
 import { characterURLImport } from "./characterCards";
+import { startOpenRequests } from "./openRequests";
 import { defaultJailbreak, defaultMainPrompt, oldJailbreak, oldMainPrompt } from "./storage/defaultPrompts";
 import { loadRisuAccountData } from "./drive/accounter";
 import { decodeRisuSave, encodeRisuSave } from "./storage/risuSave";
@@ -50,8 +50,6 @@ import { registerModelDynamic } from "./model/modellist";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
 
-const appWindow = isTauri ? getCurrentWebviewWindow() : null
-
 /**
  * Loads the application data.
  */
@@ -61,7 +59,8 @@ export async function loadData() {
         try {
             if (isTauri) {
                 LoadingStatusState.text = "Checking Files..."
-                appWindow.maximize()
+                // Started here so the network wait overlaps with loading the save
+                const updateCheck = startUpdateCheck()
                 if (!await exists('', { baseDir: BaseDirectory.AppData })) {
                     await mkdir('', { baseDir: BaseDirectory.AppData })
                 }
@@ -115,7 +114,7 @@ export async function loadData() {
                     }
                 }
                 LoadingStatusState.text = "Checking Update..."
-                await checkRisuUpdate()
+                await checkRisuUpdate(updateCheck)
                 await changeFullscreen()
 
             }
@@ -268,6 +267,9 @@ export async function loadData() {
             alertTOS().then((a) => {
                 if (a === false) {
                     location.reload()
+                }
+                else if (isTauri) {
+                    startOpenRequests()
                 }
             })
             

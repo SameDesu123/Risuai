@@ -19,11 +19,13 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::json;
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
+use std::path::Path;
 use std::time::Duration;
 use std::sync::{Arc, LazyLock, Mutex};
 use futures::future::{AbortHandle, Abortable};
 use tauri::{Listener, Manager};
 use tauri::{AppHandle, Emitter};
+use tauri_plugin_fs::FsExt;
 
 // One client for every request, so connections to the same host are reused
 // instead of doing a new TCP and TLS handshake each time.
@@ -406,20 +408,84 @@ async fn streamed_fetch_inner(
 }
 
 
+/// Files and links the OS asked the app to open. They wait here until the web
+/// side takes them, because they can arrive before the page has loaded.
+#[derive(Default)]
+struct OpenRequests(Mutex<Vec<String>>);
+
+/// Extensions importFile in characterCards.ts knows how to import.
+const OPENABLE_EXTENSIONS: [&str; 7] =
+    ["charx", "risum", "risup", "risupreset", "png", "jpg", "jpeg"];
+
+/// Turns one command line argument (or opened URL) into something to open:
+/// a realm link as it is, or the full path of an existing file.
+/// Returns None for anything else, such as other deep links and flags.
+fn parse_open_request(arg: &str, cwd: &Path) -> Option<String> {
+    if arg.starts_with("risuailocal://realm/") {
+        return Some(arg.to_string());
+    }
+    // Linux and macOS can pass file:// URLs. A Windows path like C:\card.charx
+    // also parses as a URL, but its scheme is the drive letter.
+    let path = match tauri::Url::parse(arg) {
+        Ok(url) if url.scheme() == "file" => url.to_file_path().ok()?,
+        _ => cwd.join(arg),
+    };
+    let extension = path.extension()?.to_str()?.to_lowercase();
+    if !OPENABLE_EXTENSIONS.contains(&extension.as_str()) || !path.is_file() {
+        return None;
+    }
+    path.to_str().map(str::to_string)
+}
+
+fn queue_open_requests(app: &AppHandle, args: impl IntoIterator<Item = String>, cwd: &Path) {
+    let requests: Vec<String> = args
+        .into_iter()
+        .filter_map(|arg| parse_open_request(&arg, cwd))
+        .collect();
+    if requests.is_empty() {
+        return;
+    }
+    for request in &requests {
+        if !request.starts_with("risuailocal://") {
+            // Same as picking the file in a dialog: allow reading just this file
+            let _ = app.fs_scope().allow_file(request);
+        }
+    }
+    app.state::<OpenRequests>().0.lock().unwrap().extend(requests);
+    let _ = app.emit("open-requests", ());
+}
+
+#[tauri::command]
+fn take_open_requests(requests: tauri::State<OpenRequests>) -> Vec<String> {
+    std::mem::take(&mut *requests.0.lock().unwrap())
+}
+
+/// A relaunch passes the same arguments again. This variable, which the new process
+/// inherits, tells it that the files and links in them were already handled.
+const STARTUP_ARGS_HANDLED: &str = "RISU_STARTUP_ARGS_HANDLED";
+
+#[tauri::command]
+fn mark_startup_args_handled() {
+    std::env::set_var(STARTUP_ARGS_HANDLED, "1");
+}
+
 fn main() {
     let mut builder = tauri::Builder::default();
 
     #[cfg(desktop)]
     {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            let _ = app
-                .get_webview_window("main")
-                .expect("no main window")
-                .set_focus();
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            queue_open_requests(app, args.into_iter().skip(1), Path::new(&cwd));
+            if let Some(window) = app.get_webview_window("main") {
+                // set_focus does nothing while the window is minimized
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
         }));
     }
 
     builder
+        .manage(OpenRequests::default())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_shell::init())
@@ -433,10 +499,34 @@ fn main() {
             streamed_fetch,
             cancel_streamed_fetch,
             cancel_all_streamed_fetch,
-            oauth_login
+            oauth_login,
+            take_open_requests,
+            mark_startup_args_handled
         ])
-        .run(tauri::generate_context!())
+        .setup(|app| {
+            #[cfg(desktop)]
+            if std::env::var_os(STARTUP_ARGS_HANDLED).is_some() {
+                // Removed so that programs started from here do not inherit it
+                std::env::remove_var(STARTUP_ARGS_HANDLED);
+            } else {
+                let args = std::env::args_os()
+                    .skip(1)
+                    .filter_map(|arg| arg.into_string().ok());
+                let cwd = std::env::current_dir().unwrap_or_default();
+                queue_open_requests(app.handle(), args, &cwd);
+            }
+            let _ = app;
+            Ok(())
+        })
+        .build(tauri::generate_context!())
         .expect("error while running tauri application")
+        .run(|_app, _event| {
+            // macOS sends opened files as an event instead of arguments
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                queue_open_requests(_app, urls.into_iter().map(String::from), Path::new("/"));
+            }
+        })
 }
 
 fn header_map_to_json(header_map: &HeaderMap) -> serde_json::Value {
