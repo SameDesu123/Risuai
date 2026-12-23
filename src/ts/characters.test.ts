@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
     saveImage: vi.fn(),
     readImage: vi.fn(),
-    assetExists: vi.fn(),
     getFileSrc: vi.fn(),
+    markCharactersForSave: vi.fn(),
+    forageStorage: { isAccount: false },
     hasher: vi.fn(),
     findCharacterbyId: vi.fn(),
     alertStoreSet: vi.fn(),
@@ -47,8 +48,9 @@ vi.mock('./globalApi.svelte', () => ({
     changeChatTo: vi.fn(),
     checkCharOrder: vi.fn(),
     downloadFile: vi.fn(),
-    assetExists: (...args: any[]) => mocks.assetExists(...args),
+    forageStorage: mocks.forageStorage,
     getFileSrc: (...args: any[]) => mocks.getFileSrc(...args),
+    markCharactersForSave: (chaIds: Iterable<string>) => mocks.markCharactersForSave([...chaIds]),
     readImage: (...args: any[]) => mocks.readImage(...args),
     requiresFullEncoderReload: { state: false },
 }))
@@ -92,7 +94,16 @@ vi.mock('./pngChunk', () => ({
 }))
 vi.mock('./process/coldstorage.svelte', () => ({ getColdStorageItem: vi.fn() }))
 
-import { clearCharacterImageThumbnail, ensureCharacterSidebarImageThumbnail, getCharacterSidebarImage, markCharacterImageThumbnailFailed, makeGroupImage, selectCharImg } from './characters'
+import {
+    clearCharacterImageThumbnail,
+    ensureCharacterSidebarImageThumbnail,
+    generateMissingImageThumbnails,
+    getCharacterSidebarImage,
+    makeGroupImage,
+    markCharacterImageThumbnailFailed,
+    requestVisibleImageThumbnail,
+    selectCharImg,
+} from './characters'
 import { DBState } from './stores.svelte'
 
 const originalCreateElement = document.createElement.bind(document)
@@ -120,6 +131,8 @@ function installImageAndCanvasMocks(blob: Blob | null = new Blob([new Uint8Array
             }
         },
     )
+
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 320, height: 180, close: vi.fn() })))
 
     vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
         if (tagName !== 'canvas') {
@@ -150,7 +163,7 @@ beforeEach(() => {
         characters: [],
     }
     mocks.getFileSrc.mockImplementation(async (loc: string) => `resolved:${loc}`)
-    mocks.assetExists.mockResolvedValue(true)
+    mocks.forageStorage.isAccount = false
     mocks.hasher.mockResolvedValue('thumbhash')
     mocks.saveImage.mockImplementation(async (_data: Uint8Array, customId = '', fileName = '') => {
         if(!customId){
@@ -178,29 +191,29 @@ describe('getCharacterSidebarImage', () => {
         await expect(getCharacterSidebarImage(0)).resolves.toBe('resolved:assets/existing.webp')
 
         expect(mocks.getFileSrc).toHaveBeenCalledWith('assets/existing.webp')
-        expect(mocks.assetExists).toHaveBeenCalledWith('assets/existing.webp')
         expect(mocks.readImage).not.toHaveBeenCalled()
         expect(mocks.saveImage).not.toHaveBeenCalled()
     })
 
-    test('falls back to the original icon without mutating a missing cached thumbnail', async () => {
-        mocks.assetExists.mockResolvedValueOnce(false)
+    test('shows the original icon and drops the thumbnail when its file is missing', async () => {
+        mocks.getFileSrc.mockImplementation(async (loc: string) => loc === 'assets/missing.webp' ? '' : `resolved:${loc}`)
         ;(DBState.db as any).characters = [{
             chaId: 'char-1',
-            image: 'assets/full.png',
+            image: 'assets/missing-thumbnail.png',
             imageThumbnail: 'assets/missing.webp',
             imageThumbnailVersion: 2,
-            imageThumbnailSource: 'assets/full.png',
+            imageThumbnailSource: 'assets/missing-thumbnail.png',
         }]
 
-        await expect(getCharacterSidebarImage(0)).resolves.toBe('resolved:assets/full.png')
+        await expect(getCharacterSidebarImage(0)).resolves.toBe('resolved:assets/missing-thumbnail.png')
 
-        expect(mocks.assetExists).toHaveBeenCalledWith('assets/missing.webp')
-        expect(mocks.getFileSrc).not.toHaveBeenCalledWith('assets/missing.webp')
+        // saved as cleared, so the next launch makes it again
+        expect(DBState.db.characters[0].imageThumbnail).toBe('')
+        expect(mocks.markCharactersForSave).toHaveBeenCalledWith(['char-1'])
+
+        // but not within this session, where it could loop
+        await expect(ensureCharacterSidebarImageThumbnail(0)).resolves.toBe('')
         expect(mocks.readImage).not.toHaveBeenCalled()
-        expect(mocks.saveImage).not.toHaveBeenCalled()
-        expect(DBState.db.characters[0].imageThumbnail).toBe('assets/missing.webp')
-        expect(DBState.db.characters[0].imageThumbnailVersion).toBe(2)
     })
 
     test('falls back to the original icon without mutating a stale thumbnail', async () => {
@@ -212,7 +225,6 @@ describe('getCharacterSidebarImage', () => {
 
         await expect(getCharacterSidebarImage(0)).resolves.toBe('resolved:assets/full.png')
 
-        expect(mocks.assetExists).not.toHaveBeenCalled()
         expect(mocks.getFileSrc).not.toHaveBeenCalledWith('assets/old.webp')
         expect(mocks.readImage).not.toHaveBeenCalled()
         expect(mocks.saveImage).not.toHaveBeenCalled()
@@ -231,7 +243,6 @@ describe('getCharacterSidebarImage', () => {
 
         await expect(getCharacterSidebarImage(0)).resolves.toBe('resolved:assets/new.png')
 
-        expect(mocks.assetExists).not.toHaveBeenCalled()
         expect(mocks.getFileSrc).not.toHaveBeenCalledWith('assets/old.webp')
     })
 
@@ -274,6 +285,7 @@ describe('ensureCharacterSidebarImageThumbnail', () => {
 
         await expect(ensureCharacterSidebarImageThumbnail(0)).resolves.toBe('assets/thumbhash.png')
 
+        expect(mocks.markCharactersForSave).toHaveBeenCalledWith(['char-1'])
         expect(mocks.readImage).toHaveBeenCalledWith('assets/full.png')
         expect(mockCanvas.width).toBe(192)
         expect(mockCanvas.height).toBe(108)
@@ -284,25 +296,19 @@ describe('ensureCharacterSidebarImageThumbnail', () => {
         expect(DBState.db.characters[0].imageThumbnailSource).toBe('assets/full.png')
     })
 
-    test('regenerates a missing cached thumbnail from the original icon', async () => {
-        installImageAndCanvasMocks()
-        mocks.assetExists.mockResolvedValueOnce(false)
-        mocks.readImage.mockResolvedValue(new Uint8Array([1, 2, 3]))
+    test('keeps a current thumbnail without reading the original icon', async () => {
         ;(DBState.db as any).characters = [{
             chaId: 'char-1',
             image: 'assets/full.png',
-            imageThumbnail: 'assets/missing.webp',
+            imageThumbnail: 'assets/existing.webp',
             imageThumbnailVersion: 2,
             imageThumbnailSource: 'assets/full.png',
         }]
 
-        await expect(ensureCharacterSidebarImageThumbnail(0)).resolves.toBe('assets/thumbhash.png')
+        await expect(ensureCharacterSidebarImageThumbnail(0)).resolves.toBe('assets/existing.webp')
 
-        expect(mocks.assetExists).toHaveBeenCalledWith('assets/missing.webp')
-        expect(mocks.readImage).toHaveBeenCalledWith('assets/full.png')
-        expect(DBState.db.characters[0].imageThumbnail).toBe('assets/thumbhash.png')
-        expect(DBState.db.characters[0].imageThumbnailVersion).toBe(2)
-        expect(DBState.db.characters[0].imageThumbnailSource).toBe('assets/full.png')
+        expect(mocks.readImage).not.toHaveBeenCalled()
+        expect(mocks.markCharactersForSave).not.toHaveBeenCalled()
     })
 
     test('regenerates stale thumbnails from an older thumbnail version', async () => {
@@ -336,7 +342,6 @@ describe('ensureCharacterSidebarImageThumbnail', () => {
 
         await expect(ensureCharacterSidebarImageThumbnail(0)).resolves.toBe('assets/thumbhash.png')
 
-        expect(mocks.assetExists).not.toHaveBeenCalledWith('assets/old.webp')
         expect(mocks.readImage).toHaveBeenCalledWith('assets/new.png')
         expect(DBState.db.characters[0].imageThumbnailSource).toBe('assets/new.png')
     })
@@ -387,6 +392,87 @@ describe('ensureCharacterSidebarImageThumbnail', () => {
 
         expect(mocks.saveImage).not.toHaveBeenCalled()
         expect(DBState.db.characters[0].imageThumbnail).toBeUndefined()
+    })
+})
+
+describe('thumbnail queue', () => {
+    const icons = (count: number) => Array.from({ length: count }, (_, i) => ({
+        chaId: `char-${i}`,
+        image: `assets/icon-${i}.png`,
+    }))
+    const readOrder = () => mocks.readImage.mock.calls.map(([loc]) => loc)
+    const allThumbnailsMade = () => DBState.db.characters.every((c) => c.imageThumbnail)
+
+    beforeEach(() => {
+        installImageAndCanvasMocks()
+        mocks.readImage.mockResolvedValue(new Uint8Array([1, 2, 3]))
+    })
+
+    test('makes only the missing thumbnails at boot and saves them together', async () => {
+        const characters: any[] = icons(3)
+        characters[1] = {
+            ...characters[1],
+            imageThumbnail: 'assets/existing.webp',
+            imageThumbnailVersion: 2,
+            imageThumbnailSource: characters[1].image,
+        }
+        ;(DBState.db as any).characters = [...characters, { chaId: 'no-icon' }]
+
+        generateMissingImageThumbnails()
+        await vi.waitFor(() => expect(mocks.markCharactersForSave).toHaveBeenCalled())
+
+        expect(readOrder()).toEqual(['assets/icon-0.png', 'assets/icon-2.png'])
+        expect(mocks.markCharactersForSave.mock.calls).toEqual([[['char-0', 'char-2']]])
+        expect(DBState.db.characters[1].imageThumbnail).toBe('assets/existing.webp')
+    })
+
+    test('makes visible icons before the rest, the latest request first', async () => {
+        ;(DBState.db as any).characters = icons(5)
+        const firstRead = createDeferred<Uint8Array>()
+        mocks.readImage.mockReturnValueOnce(firstRead.promise)
+
+        generateMissingImageThumbnails()
+        await vi.waitFor(() => expect(mocks.readImage).toHaveBeenCalledTimes(1))
+        requestVisibleImageThumbnail(3)
+        requestVisibleImageThumbnail(4)
+        firstRead.resolve(new Uint8Array([1, 2, 3]))
+        await vi.waitFor(() => expect(allThumbnailsMade()).toBe(true))
+
+        expect(readOrder()).toEqual([0, 4, 3, 1, 2].map((i) => `assets/icon-${i}.png`))
+        await vi.waitFor(() => expect(mocks.markCharactersForSave).toHaveBeenCalled())
+    })
+
+    test('continues after an icon that cannot be read', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        ;(DBState.db as any).characters = icons(2)
+        mocks.readImage.mockRejectedValueOnce(new Error('missing image'))
+
+        generateMissingImageThumbnails()
+        await vi.waitFor(() => expect(mocks.markCharactersForSave).toHaveBeenCalledWith(['char-1']))
+
+        expect(DBState.db.characters[0].imageThumbnail).toBeUndefined()
+    })
+
+    test('makes only visible icons on account storage', async () => {
+        mocks.forageStorage.isAccount = true
+        ;(DBState.db as any).characters = icons(3)
+
+        generateMissingImageThumbnails()
+        requestVisibleImageThumbnail(1)
+        await vi.waitFor(() => expect(mocks.markCharactersForSave).toHaveBeenCalledWith(['char-1']))
+
+        expect(readOrder()).toEqual(['assets/icon-1.png'])
+    })
+
+    test('does nothing while all images are hidden', async () => {
+        ;(DBState.db as any).hideAllImages = true
+        ;(DBState.db as any).characters = icons(2)
+
+        generateMissingImageThumbnails()
+        requestVisibleImageThumbnail(0)
+        await new Promise((resolve) => setTimeout(resolve, 80))
+
+        expect(mocks.readImage).not.toHaveBeenCalled()
     })
 })
 

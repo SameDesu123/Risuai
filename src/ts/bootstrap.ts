@@ -30,7 +30,7 @@ import { language } from "src/lang";
 import { startObserveDom } from "./observer.svelte";
 import { updateGuisize } from "./gui/guisize";
 import { isIosSafariBrowser, startIosScrollRest } from "./gui/iosScrollRest";
-import { updateLorebooks } from "./characters";
+import { generateMissingImageThumbnails, updateLorebooks } from "./characters";
 import { initMobileGesture } from "./hotkey";
 import { moduleUpdate } from "./process/modules";
 import type { AccountStorage } from "./storage/accountStorage";
@@ -264,7 +264,7 @@ export async function loadData() {
             registerModelDynamic()
             saveDb()
             moduleUpdate()
-            cleanChunks()
+            cleanChunks().catch(console.error).then(() => generateMissingImageThumbnails())
             alertTOS().then((a) => {
                 if (a === false) {
                     location.reload()

@@ -86,7 +86,7 @@
         observer.disconnect();
       }
     }, {
-      root: null,
+      root: avatarRoot.closest('[data-avatar-scroll]'),
       rootMargin: '160px 0px',
       threshold: 0,
     });

@@ -6,7 +6,7 @@ import { asBuffer, checkNullish, findCharacterbyId, findCharacterIndexbyId, getU
 import { v4 as uuidv4, v4 } from 'uuid';
 import { getImageType } from "./media";
 import { DBState, MobileGUIStack, OpenRealmStore, selectedCharID } from "./stores.svelte";
-import { AppendableBuffer, assetExists, changeChatTo, checkCharOrder, downloadFile, getFileSrc, readImage, requiresFullEncoderReload } from "./globalApi.svelte";
+import { AppendableBuffer, changeChatTo, checkCharOrder, downloadFile, forageStorage, getFileSrc, markCharactersForSave, readImage, requiresFullEncoderReload } from "./globalApi.svelte";
 import { updateInlayScreen } from "./process/inlayScreen";
 import { hasher, parseMarkdownSafe } from "./parser/parser.svelte";
 import { translateHTML } from "./translator/translator";
@@ -73,6 +73,95 @@ type CharacterImageThumbnailSource = {
     image: string
 }
 
+// While the worker runs, finished thumbnails are collected here and saved in
+// groups, so a large library does not trigger a save per icon.
+let thumbnailSaveBatch: string[] | null = null
+
+function markThumbnailForSave(chaId?: string) {
+    if(!chaId){
+        return
+    }
+    if(thumbnailSaveBatch){
+        thumbnailSaveBatch.push(chaId)
+        return
+    }
+    markCharactersForSave([chaId])
+}
+
+function hasCurrentThumbnail(char: CharacterImageThumbnailHolder) {
+    return !!char.imageThumbnail &&
+        char.imageThumbnailVersion === characterImageThumbnailVersion &&
+        char.imageThumbnailSource === char.image
+}
+
+const visibleThumbnailRequests: string[] = []
+let bootThumbnailQueue: string[] = []
+let thumbnailWorkerRunning = false
+
+/** On demand: what is on screen right now goes first, the latest request before older ones. */
+export function requestVisibleImageThumbnail(charIndex: number) {
+    const char = DBState.db.characters[charIndex]
+    if(!char?.image || !char.chaId || DBState.db.hideAllImages || hasCurrentThumbnail(char)){
+        return
+    }
+    visibleThumbnailRequests.push(char.chaId)
+    void runThumbnailWorker()
+}
+
+/**
+ * Boot pass: fills in every missing thumbnail, one at a time, while the app is idle.
+ * Account storage is skipped, since it would download every original icon and upload
+ * every thumbnail at once. There, thumbnails are only made for icons that are shown.
+ */
+export function generateMissingImageThumbnails() {
+    if(DBState.db.hideAllImages || forageStorage.isAccount){
+        return
+    }
+    bootThumbnailQueue = DBState.db.characters.filter((c) => c?.image && !hasCurrentThumbnail(c)).map((c) => c.chaId)
+    void runThumbnailWorker()
+}
+
+async function runThumbnailWorker() {
+    if(thumbnailWorkerRunning){
+        return
+    }
+    thumbnailWorkerRunning = true
+    const flush = () => {
+        if(thumbnailSaveBatch?.length){
+            markCharactersForSave(thumbnailSaveBatch)
+        }
+        thumbnailSaveBatch = []
+    }
+    thumbnailSaveBatch = []
+    try {
+        while(visibleThumbnailRequests.length > 0 || bootThumbnailQueue.length > 0){
+            if(visibleThumbnailRequests.length === 0){
+                await new Promise<void>((resolve) => {
+                    if(typeof requestIdleCallback === 'function'){
+                        requestIdleCallback(() => resolve(), { timeout: 1000 })
+                    }
+                    else {
+                        setTimeout(resolve, 50)
+                    }
+                })
+            }
+            const chaId = visibleThumbnailRequests.pop() ?? bootThumbnailQueue.shift()
+            const index = DBState.db.characters.findIndex((c) => c?.chaId === chaId)
+            if(index !== -1){
+                await ensureCharacterSidebarImageThumbnail(index)
+            }
+            if(thumbnailSaveBatch.length >= 20){
+                flush()
+            }
+        }
+    }
+    finally {
+        flush()
+        thumbnailSaveBatch = null
+        thumbnailWorkerRunning = false
+    }
+}
+
 function clearImageThumbnail(char: CharacterImageThumbnailHolder) {
     char.imageThumbnail = ''
     char.imageThumbnailVersion = undefined
@@ -93,6 +182,7 @@ export function markCharacterImageThumbnailFailed(charIndex: number) {
         return
     }
     clearImageThumbnail(char)
+    markThumbnailForSave(char.chaId)
     failedThumbnailSources.add(getThumbnailPromiseKey(charIndex, char.image, char.chaId))
 }
 
@@ -105,16 +195,9 @@ async function createImageThumbnail(data: Uint8Array, maxSize = 192) {
         return null
     }
 
-    const blob = new Blob([asBuffer(data)])
-    const url = URL.createObjectURL(blob)
+    // lets the browser decode off the main thread, unlike an <img> drawn to a canvas
+    const image = await createImageBitmap(new Blob([asBuffer(data)]))
     try {
-        const image = new Image()
-        await new Promise<void>((resolve, reject) => {
-            image.onload = () => resolve()
-            image.onerror = () => reject(new Error('Unable to load image for thumbnail'))
-            image.src = url
-        })
-
         if(!image.width || !image.height){
             return null
         }
@@ -152,7 +235,7 @@ async function createImageThumbnail(data: Uint8Array, maxSize = 192) {
         return new Uint8Array(await thumbBlob.arrayBuffer())
     }
     finally {
-        URL.revokeObjectURL(url)
+        image.close()
     }
 }
 
@@ -186,6 +269,7 @@ async function setCharacterImageThumbnail(charIndex: number, data: Uint8Array, s
         char.imageThumbnail = thumbnail
         char.imageThumbnailVersion = characterImageThumbnailVersion
         char.imageThumbnailSource = source.image
+        markThumbnailForSave(char.chaId)
     }
     else {
         clearImageThumbnail(char)
@@ -198,19 +282,11 @@ export async function ensureCharacterSidebarImageThumbnail(charIndex: number) {
     if(!char?.image || DBState.db.hideAllImages){
         return ''
     }
+    if(hasCurrentThumbnail(char)){
+        return char.imageThumbnail
+    }
     if(char.imageThumbnail){
-        if(
-            char.imageThumbnailVersion !== characterImageThumbnailVersion ||
-            char.imageThumbnailSource !== char.image
-        ){
-            clearImageThumbnail(char)
-        }
-        else if(await assetExists(char.imageThumbnail)) {
-            return char.imageThumbnail
-        }
-        else {
-            clearImageThumbnail(char)
-        }
+        clearImageThumbnail(char)
     }
 
     const source = {
@@ -257,28 +333,14 @@ export async function getCharacterSidebarImage(charIndex: number) {
         return '/none.webp'
     }
 
-    if(
-        char.imageThumbnail &&
-        char.imageThumbnailVersion === characterImageThumbnailVersion &&
-        char.imageThumbnailSource === char.image
-    ){
-        if(await assetExists(char.imageThumbnail)){
-            const thumbnailSrc = await getCharImage(char.imageThumbnail, 'plain')
-            if(thumbnailSrc){
-                return thumbnailSrc
-            }
+    if(hasCurrentThumbnail(char)){
+        const thumbnailSrc = await getCharImage(char.imageThumbnail, 'plain')
+        if(thumbnailSrc){
+            return thumbnailSrc
         }
-    }
-
-    const pending = thumbnailPromises.get(getThumbnailPromiseKey(charIndex, char.image, char.chaId))
-    if(pending){
-        const thumbnail = await pending
-        if(thumbnail){
-            const thumbnailSrc = await getCharImage(thumbnail, 'plain')
-            if(thumbnailSrc){
-                return thumbnailSrc
-            }
-        }
+        // The file is gone: show the original for this session. The cleared thumbnail is
+        // made again on the next launch.
+        markCharacterImageThumbnailFailed(charIndex)
     }
 
     const originalSrc = await getCharImage(char.image, 'plain')

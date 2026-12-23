@@ -35,7 +35,7 @@
     changeChar,
     getCharImage,
     getCharacterSidebarImage,
-    ensureCharacterSidebarImageThumbnail,
+    requestVisibleImageThumbnail,
     markCharacterImageThumbnailFailed,
   } from "../../ts/characters";
     import CharConfig from "./CharConfig.svelte";
@@ -249,7 +249,7 @@
     let ensurer = sidebarThumbnailEnsurers.get(charIndex)
     if(!ensurer){
       ensurer = async () => {
-        await ensureCharacterSidebarImageThumbnail(charIndex)
+        requestVisibleImageThumbnail(charIndex)
       }
       sidebarThumbnailEnsurers.set(charIndex, ensurer)
     }
@@ -587,7 +587,7 @@
     {/if}
   </div>
   {/if}
-  <div class="flex grow w-full flex-col items-center overflow-x-hidden overflow-y-auto pr-0">
+  <div data-avatar-scroll class="flex grow w-full flex-col items-center overflow-x-hidden overflow-y-auto pr-0">
     <div class="h-4 min-h-4 w-14" role="listitem" ondragover={(e) => {
       if(!getCurrentSidebarDrag(e)){ return }
       e.preventDefault()
