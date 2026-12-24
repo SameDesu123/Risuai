@@ -449,6 +449,9 @@ async function makeColdDataForCharacter(i:number, coldTime:number): Promise<bool
         const coldCharacter:character = {
             type: 'character',
             image: DBState.db.characters[i].image,
+            imageThumbnail: DBState.db.characters[i].imageThumbnail,
+            imageThumbnailVersion: DBState.db.characters[i].imageThumbnailVersion,
+            imageThumbnailSource: DBState.db.characters[i].imageThumbnailSource,
             name: DBState.db.characters[i].name,
             chats: [{
                 message: [{

@@ -53,6 +53,12 @@ function replaceData(data: string | undefined, replacer: { [key: string]: string
 
 function replaceCharacterResources(cha: character | groupChat, replacer: { [key: string]: string }) {
     cha.image = replaceData(cha.image, replacer)
+    if (cha.imageThumbnail) {
+        cha.imageThumbnail = replaceData(cha.imageThumbnail, replacer)
+    }
+    if (cha.imageThumbnailSource) {
+        cha.imageThumbnailSource = replaceData(cha.imageThumbnailSource, replacer)
+    }
 
     if (cha.emotionImages) {
         for (let i = 0; i < cha.emotionImages.length; i++) {

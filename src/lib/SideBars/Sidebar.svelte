@@ -228,7 +228,7 @@
 
   function getSidebarImageCacheKey(charIndex: number) {
     const char = DBState.db.characters[charIndex]
-    return `${DBState.db.hideAllImages ? 'hidden' : 'visible'}:${char?.image ?? ''}:${char?.imageThumbnail ?? ''}:${char?.imageThumbnailVersion ?? ''}:${char?.imageThumbnailSource ?? ''}`
+    return `${char?.chaId ?? charIndex}:${DBState.db.hideAllImages ? 'hidden' : 'visible'}:${char?.image ?? ''}:${char?.imageThumbnail ?? ''}:${char?.imageThumbnailVersion ?? ''}:${char?.imageThumbnailSource ?? ''}`
   }
 
   type SidebarImageSource = () => Promise<string>

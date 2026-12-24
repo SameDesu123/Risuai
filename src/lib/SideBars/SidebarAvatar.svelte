@@ -56,8 +56,11 @@
 
   let avatarRoot: HTMLSpanElement;
   let visible = $state(false);
-  let resolvedSrc: string | Promise<string> = $state('');
-  let loadedKey = '';
+  let shownSrc = $state('');
+  let shownKey: string | undefined;
+  let requestedKey: string | undefined;
+  let requestedChaId: string | undefined;
+  let requestCount = 0;
   let handledVisibleKey: string | undefined;
 
   $effect(() => {
@@ -81,7 +84,7 @@
     }
 
     const observer = new IntersectionObserver((entries) => {
-      if (entries[0]?.isIntersecting) {
+      if (entries.some((entry) => entry.isIntersecting)) {
         visible = true;
         observer.disconnect();
       }
@@ -117,32 +120,48 @@
     void onVisibleHandler();
   });
 
+  // The image on screen stays until its replacement is ready, so that switching from
+  // the original to its thumbnail does not blank the avatar in between.
   $effect(() => {
     const key = srcKey ?? (typeof src === 'function' ? '' : String(src));
 
-    if (!src) {
-      resolvedSrc = '';
-      loadedKey = '';
+    if (!src || src === 'slot' || requestedChaId !== chaId) {
+      // this avatar now belongs to someone else: do not keep the previous face
+      requestedChaId = chaId;
+      requestedKey = undefined;
+      requestCount++;
+      shownSrc = '';
+    }
+
+    if (!src || src === 'slot' || !visible) {
       return;
     }
 
-    if (typeof src !== 'function') {
-      resolvedSrc = src;
-      loadedKey = key;
+    if (typeof src === 'function' && requestedKey === key) {
       return;
     }
 
-    if (!visible) {
-      return;
-    }
-
-    if (loadedKey === key && resolvedSrc) {
-      return;
-    }
-
-    resolvedSrc = src();
-    loadedKey = key;
+    requestedKey = key;
+    const request = ++requestCount;
+    const show = (url: string) => {
+      if (request === requestCount) {
+        shownSrc = url;
+        shownKey = key;
+      }
+    };
+    const source = src;
+    Promise.resolve(typeof source === 'function' ? untrack(() => source()) : source).then(show, (error) => {
+      console.error(error);
+      show('');
+    });
   });
+
+  function handleImageError() {
+    // an image that is about to be replaced says nothing about the current one
+    if (shownKey === requestedKey) {
+      onError?.();
+    }
+  }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -184,20 +203,10 @@
         </div>
     {/await}
     {:else}
-      {#if resolvedSrc}
-      {#await resolvedSrc}
-        <div
-          class="bg-skin-border sidebar-avatar rounded-md bg-top"
-          style:width={size + "px"}
-          style:height={size + "px"}
-          style:minWidth={size + "px"}
-          class:rounded-md={!rounded} class:rounded-full={rounded} 
-></div>
-      {:then img}
-        {#if img}
+      {#if shownSrc}
         <img
-          src={img}
-          onerror={onError}
+          src={shownSrc}
+          onerror={handleImageError}
           draggable="false"
           class="bg-skin-border sidebar-avatar sidebar-avatar-image rounded-md object-cover object-top"
           style:width={size + "px"}
@@ -206,7 +215,7 @@
           class:rounded-md={!rounded} class:rounded-full={rounded} 
           alt="avatar"
         />
-        {:else}
+      {:else}
         <div
           class="bg-skin-border sidebar-avatar rounded-md bg-top"
           style:width={size + "px"}
@@ -214,16 +223,6 @@
           style:minWidth={size + "px"}
           class:rounded-md={!rounded} class:rounded-full={rounded}
         ></div>
-        {/if}
-      {/await}
-      {:else}
-      <div
-        class="bg-skin-border sidebar-avatar rounded-md bg-top"
-        style:width={size + "px"}
-        style:height={size + "px"}
-        style:minWidth={size + "px"}
-        class:rounded-md={!rounded} class:rounded-full={rounded}
-      ></div>
       {/if}
     {/if}
   {:else}

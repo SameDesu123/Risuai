@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     alertStoreSet: vi.fn(),
     alertError: vi.fn(),
     selectSingleFile: vi.fn(),
+    getColdStorageItem: vi.fn(),
     selectedCharIDValue: -1,
     dbState: {
         db: {
@@ -80,10 +81,20 @@ vi.mock('./alert', () => ({
 }))
 
 vi.mock('../lang', () => ({ language: {} }))
-vi.mock('./media', () => ({ getImageType: vi.fn(() => 'PNG') }))
+vi.mock('./media', async () => ({
+    getImageType: vi.fn(() => 'PNG'),
+    mayBeAnimated: (await vi.importActual<typeof import('./media/animatedImage')>('./media/animatedImage')).mayBeAnimated,
+}))
 vi.mock('./process/inlayScreen', () => ({ updateInlayScreen: vi.fn() }))
 vi.mock('./translator/translator', () => ({ translateHTML: vi.fn() }))
-vi.mock('./process/index.svelte', () => ({ doingChat: { state: false } }))
+vi.mock('./process/index.svelte', () => ({
+    doingChat: {
+        subscribe: (run: (value: boolean) => void) => {
+            run(false)
+            return () => {}
+        },
+    },
+}))
 vi.mock('./characterCards', () => ({ importCharacter: vi.fn() }))
 vi.mock('./pngChunk', () => ({
     PngChunk: {
@@ -92,9 +103,10 @@ vi.mock('./pngChunk', () => ({
         })),
     },
 }))
-vi.mock('./process/coldstorage.svelte', () => ({ getColdStorageItem: vi.fn() }))
+vi.mock('./process/coldstorage.svelte', () => ({ getColdStorageItem: (...args: any[]) => mocks.getColdStorageItem(...args) }))
 
 import {
+    changeChar,
     clearCharacterImageThumbnail,
     ensureCharacterSidebarImageThumbnail,
     generateMissingImageThumbnails,
@@ -184,7 +196,7 @@ describe('getCharacterSidebarImage', () => {
             chaId: 'char-1',
             image: 'assets/full.png',
             imageThumbnail: 'assets/existing.webp',
-            imageThumbnailVersion: 2,
+            imageThumbnailVersion: 3,
             imageThumbnailSource: 'assets/full.png',
         }]
 
@@ -201,7 +213,7 @@ describe('getCharacterSidebarImage', () => {
             chaId: 'char-1',
             image: 'assets/missing-thumbnail.png',
             imageThumbnail: 'assets/missing.webp',
-            imageThumbnailVersion: 2,
+            imageThumbnailVersion: 3,
             imageThumbnailSource: 'assets/missing-thumbnail.png',
         }]
 
@@ -237,7 +249,7 @@ describe('getCharacterSidebarImage', () => {
             chaId: 'char-1',
             image: 'assets/new.png',
             imageThumbnail: 'assets/old.webp',
-            imageThumbnailVersion: 2,
+            imageThumbnailVersion: 3,
             imageThumbnailSource: 'assets/old.png',
         }]
 
@@ -292,7 +304,7 @@ describe('ensureCharacterSidebarImageThumbnail', () => {
         expect(mockCanvas.toBlob).toHaveBeenCalledWith(expect.any(Function), 'image/webp', 0.8)
         expect(mocks.saveImage).toHaveBeenCalledWith(expect.any(Uint8Array), 'thumbhash', 'thumbnail.png')
         expect(DBState.db.characters[0].imageThumbnail).toBe('assets/thumbhash.png')
-        expect(DBState.db.characters[0].imageThumbnailVersion).toBe(2)
+        expect(DBState.db.characters[0].imageThumbnailVersion).toBe(3)
         expect(DBState.db.characters[0].imageThumbnailSource).toBe('assets/full.png')
     })
 
@@ -301,7 +313,7 @@ describe('ensureCharacterSidebarImageThumbnail', () => {
             chaId: 'char-1',
             image: 'assets/full.png',
             imageThumbnail: 'assets/existing.webp',
-            imageThumbnailVersion: 2,
+            imageThumbnailVersion: 3,
             imageThumbnailSource: 'assets/full.png',
         }]
 
@@ -325,7 +337,7 @@ describe('ensureCharacterSidebarImageThumbnail', () => {
         expect(mocks.getFileSrc).not.toHaveBeenCalledWith('assets/old.webp')
         expect(mocks.readImage).toHaveBeenCalledWith('assets/full.png')
         expect(DBState.db.characters[0].imageThumbnail).toBe('assets/thumbhash.png')
-        expect(DBState.db.characters[0].imageThumbnailVersion).toBe(2)
+        expect(DBState.db.characters[0].imageThumbnailVersion).toBe(3)
         expect(DBState.db.characters[0].imageThumbnailSource).toBe('assets/full.png')
     })
 
@@ -336,7 +348,7 @@ describe('ensureCharacterSidebarImageThumbnail', () => {
             chaId: 'char-1',
             image: 'assets/new.png',
             imageThumbnail: 'assets/old.webp',
-            imageThumbnailVersion: 2,
+            imageThumbnailVersion: 3,
             imageThumbnailSource: 'assets/old.png',
         }]
 
@@ -395,6 +407,55 @@ describe('ensureCharacterSidebarImageThumbnail', () => {
     })
 })
 
+describe('animated icons', () => {
+    const gif = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0, 0])
+
+    beforeEach(() => {
+        installImageAndCanvasMocks()
+        mocks.readImage.mockResolvedValue(gif)
+        ;(DBState.db as any).characters = [{ chaId: 'char-1', image: 'assets/moving.gif' }]
+    })
+
+    test('keeps showing the original, since a thumbnail would freeze it', async () => {
+        await expect(ensureCharacterSidebarImageThumbnail(0)).resolves.toBe('')
+
+        expect(mocks.saveImage).not.toHaveBeenCalled()
+        await expect(getCharacterSidebarImage(0)).resolves.toBe('resolved:assets/moving.gif')
+    })
+
+    test('remembers the decision instead of reading the icon again', async () => {
+        await ensureCharacterSidebarImageThumbnail(0)
+        expect(mocks.markCharactersForSave).toHaveBeenCalledWith(['char-1'])
+
+        await ensureCharacterSidebarImageThumbnail(0)
+        generateMissingImageThumbnails()
+        await new Promise((resolve) => setTimeout(resolve, 80))
+        expect(mocks.readImage).toHaveBeenCalledTimes(1)
+    })
+
+    test('makes a thumbnail once a still icon is chosen', async () => {
+        await ensureCharacterSidebarImageThumbnail(0)
+        DBState.db.characters[0].image = 'assets/still.png'
+        mocks.readImage.mockResolvedValue(new Uint8Array([1, 2, 3]))
+
+        await expect(ensureCharacterSidebarImageThumbnail(0)).resolves.toBe('assets/thumbhash.png')
+    })
+})
+
+describe('changeChar', () => {
+    const settled = { imageThumbnail: 'assets/thumb.png', imageThumbnailVersion: 3, imageThumbnailSource: 'assets/icon.png' }
+
+    test('keeps the thumbnail made while the character was in cold storage', async () => {
+        ;(DBState.db as any).characters = [{ chaId: 'char-1', image: 'assets/icon.png', coldstorage: 'cold-1', ...settled }]
+        mocks.getColdStorageItem.mockResolvedValue({ character: { chaId: 'char-1', image: 'assets/icon.png', chats: [] } })
+
+        await changeChar(0).catch(() => {}) // the rest of the opening is not mocked
+
+        expect(DBState.db.characters[0].coldstorage).toBeUndefined()
+        expect(DBState.db.characters[0]).toMatchObject(settled)
+    })
+})
+
 describe('thumbnail queue', () => {
     const icons = (count: number) => Array.from({ length: count }, (_, i) => ({
         chaId: `char-${i}`,
@@ -413,7 +474,7 @@ describe('thumbnail queue', () => {
         characters[1] = {
             ...characters[1],
             imageThumbnail: 'assets/existing.webp',
-            imageThumbnailVersion: 2,
+            imageThumbnailVersion: 3,
             imageThumbnailSource: characters[1].image,
         }
         ;(DBState.db as any).characters = [...characters, { chaId: 'no-icon' }]
@@ -424,6 +485,47 @@ describe('thumbnail queue', () => {
         expect(readOrder()).toEqual(['assets/icon-0.png', 'assets/icon-2.png'])
         expect(mocks.markCharactersForSave.mock.calls).toEqual([[['char-0', 'char-2']]])
         expect(DBState.db.characters[1].imageThumbnail).toBe('assets/existing.webp')
+    })
+
+    test('waits for the boot cleanup, which would delete thumbnails written meanwhile', async () => {
+        vi.resetModules()
+        const fresh = await import('./characters')
+        ;(DBState.db as any).characters = icons(2)
+        mocks.forageStorage.isAccount = true
+
+        fresh.requestVisibleImageThumbnail(1)
+        await new Promise((resolve) => setTimeout(resolve, 80))
+        expect(mocks.readImage).not.toHaveBeenCalled()
+
+        fresh.generateMissingImageThumbnails()
+        await vi.waitFor(() => expect(mocks.markCharactersForSave).toHaveBeenCalledWith(['char-1']))
+    })
+
+    test('saves a large library once, not every few icons', async () => {
+        ;(DBState.db as any).characters = icons(45)
+        vi.stubGlobal('requestIdleCallback', (run: () => void) => queueMicrotask(run))
+
+        generateMissingImageThumbnails()
+        await vi.waitFor(() => expect(mocks.markCharactersForSave).toHaveBeenCalled())
+
+        expect(allThumbnailsMade()).toBe(true)
+        expect(mocks.markCharactersForSave).toHaveBeenCalledTimes(1)
+        vi.stubGlobal('requestIdleCallback', undefined)
+    })
+
+    test('saves the progress of a slow run in between', async () => {
+        ;(DBState.db as any).characters = icons(3)
+        let now = 0
+        vi.spyOn(Date, 'now').mockImplementation(() => now)
+        mocks.readImage.mockImplementation(async () => {
+            now += 20_000
+            return new Uint8Array([1, 2, 3])
+        })
+
+        generateMissingImageThumbnails()
+        await vi.waitFor(() => expect(mocks.markCharactersForSave).toHaveBeenCalledTimes(2))
+
+        expect(mocks.markCharactersForSave.mock.calls).toEqual([[['char-0', 'char-1']], [['char-2']]])
     })
 
     test('makes visible icons before the rest, the latest request first', async () => {
@@ -488,7 +590,7 @@ describe('selectCharImg', () => {
             chaId: 'char-1',
             image: 'assets/old.png',
             imageThumbnail: 'assets/old.webp',
-            imageThumbnailVersion: 2,
+            imageThumbnailVersion: 3,
             imageThumbnailSource: 'assets/old.png',
             ccAssets: [],
         }]
@@ -515,7 +617,7 @@ describe('selectCharImg', () => {
             chaId: 'char-1',
             image: 'assets/old.png',
             imageThumbnail: 'assets/old.webp',
-            imageThumbnailVersion: 2,
+            imageThumbnailVersion: 3,
             imageThumbnailSource: 'assets/old.png',
             ccAssets: [],
         }]
@@ -535,7 +637,7 @@ describe('clearCharacterImageThumbnail', () => {
             chaId: 'char-1',
             image: '',
             imageThumbnail: 'assets/old.webp',
-            imageThumbnailVersion: 2,
+            imageThumbnailVersion: 3,
             imageThumbnailSource: 'assets/old.png',
         }]
 
@@ -554,7 +656,7 @@ describe('markCharacterImageThumbnailFailed', () => {
             chaId: 'char-1',
             image: 'assets/failed-source.png',
             imageThumbnail: 'assets/broken.webp',
-            imageThumbnailVersion: 2,
+            imageThumbnailVersion: 3,
             imageThumbnailSource: 'assets/failed-source.png',
         }]
 
@@ -564,6 +666,27 @@ describe('markCharacterImageThumbnailFailed', () => {
         await expect(ensureCharacterSidebarImageThumbnail(0)).resolves.toBe('')
         expect(mocks.readImage).not.toHaveBeenCalled()
         expect(mocks.saveImage).not.toHaveBeenCalled()
+    })
+
+    test.each([
+        ['all images are hidden', { hideAllImages: true }, {}],
+        ['the original is on screen', {}, { imageThumbnail: '', imageThumbnailVersion: undefined }],
+    ])('changes nothing while %s', (_name, db, char) => {
+        const before = {
+            chaId: 'char-1',
+            image: 'assets/icon.png',
+            imageThumbnail: 'assets/thumb.webp',
+            imageThumbnailVersion: 3,
+            imageThumbnailSource: 'assets/icon.png',
+            ...char,
+        }
+        Object.assign(DBState.db, db)
+        ;(DBState.db as any).characters = [{ ...before }]
+
+        markCharacterImageThumbnailFailed(0)
+
+        expect(DBState.db.characters[0]).toEqual(before)
+        expect(mocks.markCharactersForSave).not.toHaveBeenCalled()
     })
 
     test('still generates a thumbnail for a different source image', async () => {
@@ -591,7 +714,7 @@ describe('makeGroupImage', () => {
             chaId: 'group-1',
             image: 'assets/group-old.png',
             imageThumbnail: 'assets/group-old.webp',
-            imageThumbnailVersion: 2,
+            imageThumbnailVersion: 3,
             imageThumbnailSource: 'assets/group-old.png',
             characters: ['member-1', 'member-2'],
         }]
@@ -602,7 +725,7 @@ describe('makeGroupImage', () => {
         expect(mocks.getFileSrc).toHaveBeenCalledWith('assets/member-2.png')
         expect(DBState.db.characters[0].image).toBe('assets/generated-group.png')
         expect(DBState.db.characters[0].imageThumbnail).toBe('assets/thumbhash.png')
-        expect(DBState.db.characters[0].imageThumbnailVersion).toBe(2)
+        expect(DBState.db.characters[0].imageThumbnailVersion).toBe(3)
         expect(DBState.db.characters[0].imageThumbnailSource).toBe('assets/generated-group.png')
         expect(mocks.saveImage).toHaveBeenCalledWith(expect.any(Uint8Array))
         expect(mocks.saveImage).toHaveBeenCalledWith(expect.any(Uint8Array), 'thumbhash', 'thumbnail.png')
@@ -620,7 +743,7 @@ describe('makeGroupImage', () => {
             chaId: 'group-1',
             image: 'assets/group-old.png',
             imageThumbnail: 'assets/group-old.webp',
-            imageThumbnailVersion: 2,
+            imageThumbnailVersion: 3,
             imageThumbnailSource: 'assets/group-old.png',
             characters: ['member-1'],
         }]

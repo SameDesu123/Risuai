@@ -172,6 +172,27 @@ describe('coldstorageData', () => {
         expect(payload.character.additionalAssets[0][1]).toBe('assets/local-prop.png')
     })
 
+    it('rewrites the icon thumbnail and its source together', () => {
+        const rewritten = replaceColdStoragePayloadResources({
+            character: {
+                image: 'assets/local.png',
+                imageThumbnail: 'assets/local-thumb.png',
+                imageThumbnailSource: 'assets/local.png',
+            },
+        }, {
+            'assets/local.png': 'assets/account.png',
+            'assets/local-thumb.png': 'assets/account-thumb.png',
+        })
+
+        expect(rewritten).toEqual({
+            character: {
+                image: 'assets/account.png',
+                imageThumbnail: 'assets/account-thumb.png',
+                imageThumbnailSource: 'assets/account.png',
+            },
+        })
+    })
+
     it('leaves non-character cold storage payloads unchanged', () => {
         const payload = { message: [{ data: 'assets/local.png' }] }
 

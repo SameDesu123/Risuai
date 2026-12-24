@@ -240,25 +240,6 @@ export async function readImage(data: string) {
     }
 }
 
-export async function assetExists(data: string) {
-    if(!data){
-        return false
-    }
-    try {
-        if(isTauri){
-            if(data.startsWith('assets')){
-                return await exists(data, { baseDir: BaseDirectory.AppData })
-            }
-            return await exists(data)
-        }
-        const item = await forageStorage.getItem(data)
-        return !!item
-    }
-    catch (error) {
-        return false
-    }
-}
-
 /**
  * Saves an asset file with the given data, custom ID, and file name.
  * 
