@@ -1,7 +1,7 @@
 name: 'tauri-validation'
 
-# Validation-only native builds. This workflow never creates tags, releases,
-# or signed release updates; installers are uploaded only as run artifacts.
+# Unsigned native preview builds. The release job publishes the installers as a
+# pre-release on an existing tag; it never creates signed updater artifacts.
 
 on:
   workflow_dispatch: {}
@@ -21,12 +21,12 @@ jobs:
             args: '--target x86_64-pc-windows-msvc'
             artifact: |
               src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
-          - platform: 'macos-latest' # Apple Silicon
+          - platform: 'macos-26-intel' # Apple Silicon
             target: 'aarch64-apple-darwin'
             args: '--target aarch64-apple-darwin'
             artifact: |
               src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
-          - platform: 'macos-latest' # Intel
+          - platform: 'macos-26-intel' # Intel
             target: 'x86_64-apple-darwin'
             args: '--target x86_64-apple-darwin'
             artifact: |
@@ -82,3 +82,50 @@ jobs:
           retention-days: 14
           if-no-files-found: 'error'
           path: ${{ matrix.settings.artifact }}
+
+  publish-prerelease:
+    needs: validate-tauri-build
+    # Publish whatever was built, even if one platform failed or got no runner.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: preview-pr-1803-20261225
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: download installers
+        uses: actions/download-artifact@v7
+        with:
+          pattern: RisuAI-validation-*
+          path: installers
+      - name: publish pre-release
+        shell: bash
+        run: |
+          mapfile -d '' files < <(find installers -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -print0)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo '::error::No installers were built'
+            exit 1
+          fi
+          {
+            echo 'Unofficial preview build of Risuai 2026.12.241 with https://github.com/kwaroran/Risuai/pull/1803 merged (Tauri HTTP plugin 2.10.0 on both the JS and Rust sides).'
+            echo
+            echo 'It has no updater signature and is not notarized for macOS.'
+            for target in x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-gnu; do
+              if [ ! -d "installers/RisuAI-validation-$target" ]; then
+                echo
+                echo "Missing: the $target build did not finish."
+              fi
+            done
+            echo
+            echo "Build: $RUN_URL"
+          } > notes.md
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" "${files[@]}" --verify-tag --prerelease --latest=false --title 'Risuai 2026.12.241 preview (PR 1803)' --notes-file notes.md
+          fi
