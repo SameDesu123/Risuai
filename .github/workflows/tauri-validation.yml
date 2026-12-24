@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         settings:
-          - platform: 'macos-latest' # Apple Silicon
+          - platform: 'macos-26-intel' # cross-compiles for Apple Silicon
             target: 'aarch64-apple-darwin'
             args: '--target aarch64-apple-darwin'
             artifact: |
