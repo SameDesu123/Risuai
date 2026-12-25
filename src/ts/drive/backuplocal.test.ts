@@ -19,6 +19,7 @@ vi.mock('../globalApi.svelte', () => ({
     requiresFullEncoderReload: { state: false },
 }))
 vi.mock('../storage/risuSave', () => ({ decodeRisuSave: vi.fn() }))
+vi.mock('../storage/saveFile', () => ({ writeSaveFile: vi.fn() }))
 vi.mock('../storage/saveKV', () => ({ saveKV: { load: vi.fn() } }))
 vi.mock('../storage/database.svelte', () => ({ setDatabaseLite: vi.fn() }))
 vi.mock('../util', () => ({ decryptBuffer: vi.fn(), encryptBuffer: vi.fn(), sleep: vi.fn() }))
@@ -39,6 +40,7 @@ import { relaunch } from '@tauri-apps/plugin-process'
 import { alertError, alertNormal, alertStore } from '../alert'
 import { forageStorage, requiresFullEncoderReload } from '../globalApi.svelte'
 import { decodeRisuSave } from '../storage/risuSave'
+import { writeSaveFile } from '../storage/saveFile'
 import { saveKV } from '../storage/saveKV'
 import { setDatabaseLite } from '../storage/database.svelte'
 import { decryptBuffer } from '../util'
@@ -108,6 +110,7 @@ describe.each([false, true])('LoadLocalBackup (isTauri: %s)', (isTauri) => {
         expect(confirmIncompleteColdStorageOperation).not.toHaveBeenCalled()
         expect(setColdStorageItem).not.toHaveBeenCalled()
         expect(writeFile).not.toHaveBeenCalled()
+        expect(writeSaveFile).not.toHaveBeenCalled()
         expect(forageStorage.setItem).not.toHaveBeenCalled()
         expect(requiresFullEncoderReload.state).toBe(false)
         expect(relaunch).not.toHaveBeenCalled()
@@ -165,13 +168,13 @@ describe.each([false, true])('LoadLocalBackup (isTauri: %s)', (isTauri) => {
         expect(confirmIncompleteColdStorageOperation).toHaveBeenCalledExactlyOnceWith(database, [], 'restore')
         expect(requiresFullEncoderReload.state).toBe(true)
         if (isTauri) {
-            expect(writeFile).toHaveBeenCalledExactlyOnceWith('database/database.bin', restoredBytes, { baseDir: 'AppData' })
+            expect(writeSaveFile).toHaveBeenCalledExactlyOnceWith('database/database.bin', restoredBytes)
             expect(relaunch).toHaveBeenCalledOnce()
             expect(forageStorage.setItem).not.toHaveBeenCalled()
         } else {
             expect(forageStorage.setItem).toHaveBeenCalledExactlyOnceWith('database/database.bin', restoredBytes)
             expect(reload).toHaveBeenCalledExactlyOnceWith('')
-            expect(writeFile).not.toHaveBeenCalled()
+            expect(writeSaveFile).not.toHaveBeenCalled()
         }
         expect(alertError).not.toHaveBeenCalled()
         expect(alertNormal).toHaveBeenCalledExactlyOnceWith('Success')

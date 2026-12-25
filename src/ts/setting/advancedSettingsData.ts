@@ -240,6 +240,10 @@ export const advancedSettingsItems: SettingItem[] = [
         id: 'adv.remoteSave', type: 'check', labelKey: 'enableRemoteSaving', bindKey: 'enableRemoteSaving',
         classes: 'mt-4'
     },
+    {
+        id: 'adv.fsyncOnSave', type: 'check', labelKey: 'fsyncOnSave', bindKey: 'fsyncOnSave',
+        condition: () => isTauri, helpKey: 'fsyncOnSave', classes: 'mt-4'
+    },
 
     // Dynamic Assets & Others
     { id: 'adv.dynAssets', type: 'check', labelKey: 'dynamicAssets', bindKey: 'dynamicAssets', helpKey: 'dynamicAssets', classes: 'mt-4' },

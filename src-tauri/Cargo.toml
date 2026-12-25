@@ -22,6 +22,7 @@ darling = "0.20.3"
 eventsource-client = "0.12.2"
 futures = "0.3.30"
 url = "2.2"
+percent-encoding = "2.3"
 uuid = { version = "1.9.1", features = [ "v4" ] }
 tauri-plugin-fs = "=2.8.0"
 tauri-plugin-os = "=2.4.0"

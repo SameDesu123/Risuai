@@ -6,6 +6,7 @@ import { isTauri } from "src/ts/platform"
 import { decodeRisuSave, encodeRisuSave } from "../storage/risuSave";
 import { saveKV } from "../storage/saveKV";
 import { getDatabase, setDatabaseLite } from "../storage/database.svelte";
+import { writeSaveFile } from "../storage/saveFile";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { decryptBuffer, encryptBuffer, sleep } from "../util";
 import { hubURL } from "../characterCards";
@@ -597,7 +598,7 @@ export async function LoadLocalBackup(file: File){
         saveKV.load(kvData);
         requiresFullEncoderReload.state = true;
         if (isTauri) {
-            await writeFile('database/database.bin', db, { baseDir: BaseDirectory.AppData });
+            await writeSaveFile('database/database.bin', db);
             await relaunch();
             alertStore.set({
                 type: "wait",

@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => {
 })
 
 vi.mock('@tauri-apps/plugin-fs', () => ({
-    writeFile: vi.fn(),
     exists: vi.fn(async () => false),
     mkdir: vi.fn(),
     readFile: vi.fn(),

@@ -271,6 +271,8 @@ export const languageEnglish = {
         automaticCachePoint: "Automatically creates cache point after the chat ends, if the caching point doesn't exist.",
         splitChatSaving:
             "Saves each chat as a separate part of the save file, so only the chats that changed are saved again. This makes saving faster for characters with many or long chats. Older versions of RisuAI cannot read save files written with this option: turn it off and wait for the next save before opening the data with an older version. Not used with account storage, and has no effect while Remote Saving is on.",
+        fsyncOnSave:
+            "Waits until the data is physically written to the disk (fsync) before replacing the old save file. This protects your data from power failures and system crashes. Saving can take longer on slow disks; turn it off only if saving feels slow.",
         experimentalChatCompressionDesc:
             "Compresses the unused chat data and saves in seperate file. This greatly reduces the size of the chat data, and greatly improves the performance, however its experimental and can be unstable, causing issues in backup feature and more.",
         promptInfoInsideChatDesc:
@@ -1760,6 +1762,7 @@ export const languageEnglish = {
     },
     enableRemoteSaving: "Enable Remote Saving",
     splitChatSaving: "Save Chats Separately",
+    fsyncOnSave: "Flush Saves to Disk (fsync)",
     blockquoteStyling: "Blockquote Styling",
     dynamicModelRegistry: "Dynamic Model Registry",
     confirmInstallPluginViaPlugin: "You are trying to install the plugin \"{plugin}\" via another plugin. This can be dangerous if the source plugin is not trustworthy. Do you want to continue?",

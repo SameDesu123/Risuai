@@ -5,8 +5,8 @@ import localforage from "localforage";
 import { forageStorage } from "../globalApi.svelte";
 import { isNodeServer, isTauri } from "src/ts/platform"
 import type { SaveKVData, SaveKVSource } from "./saveKV"
+import { writeSaveFile } from "./saveFile"
 import {
-    writeFile,
     BaseDirectory,
     exists,
     mkdir,
@@ -733,7 +733,7 @@ export class RisuSaveEncoder {
                 if(!(await exists('remotes', { baseDir: BaseDirectory.AppData }))){
                     await mkdir('remotes', { recursive: true, baseDir: BaseDirectory.AppData });
                 }
-                await writeFile(fileName, encoded!, { baseDir: BaseDirectory.AppData });
+                await writeSaveFile(fileName, encoded);
             }
             else{
                 await forageStorage.setItem(fileName, encoded);

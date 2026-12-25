@@ -47,6 +47,10 @@ vi.mock(import('@tauri-apps/plugin-fs'), () => ({
     writeFile: async (path: string, data: Uint8Array) => { state.device.set(path, new Uint8Array(data)) },
 }) as any)
 
+vi.mock(import('../storage/saveFile'), () => ({
+    writeSaveFile: async (path: string, data: Uint8Array) => { state.device.set(path, new Uint8Array(data)) },
+}))
+
 vi.mock(import('@tauri-apps/plugin-process'), () => ({ relaunch: async () => {} }) as any)
 
 vi.mock(import('../../lang'), () => ({

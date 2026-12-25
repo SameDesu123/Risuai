@@ -1,6 +1,8 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod save_file;
+
 use base64::{engine::general_purpose, Engine as _};
 use oauth2::basic::BasicClient;
 use oauth2::{
@@ -433,7 +435,8 @@ fn main() {
             streamed_fetch,
             cancel_streamed_fetch,
             cancel_all_streamed_fetch,
-            oauth_login
+            oauth_login,
+            save_file::write_save_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application")

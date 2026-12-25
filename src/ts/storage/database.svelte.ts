@@ -425,6 +425,7 @@ export function setDatabase(data:Database){
     data.customProxyRequestModel ??= ''
     data.generationSeed ??= -1
     data.newOAIHandle ??= true
+    data.fsyncOnSave ??= true
     data.localNetworkMode ??= false
     if (typeof data.localNetworkMode !== 'boolean') {
         data.localNetworkMode = false
@@ -1312,6 +1313,8 @@ export interface Database{
     enableRemoteSaving?:boolean
     /** experimental: save each chat as its own block in database.bin (not used with account storage) */
     splitChatSaving?:boolean
+    /** wait until a save is physically on the disk before replacing the old file (only used by Tauri for now) */
+    fsyncOnSave?:boolean
     blockquoteStyling?:boolean
     dynamicModelRegistry?:boolean
     enableRisuaiProTools?:boolean
