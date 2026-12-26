@@ -6,8 +6,7 @@ import { isTauri } from "src/ts/platform"
 import { decodeRisuSave, encodeRisuSave } from "../storage/risuSave";
 import { saveKV } from "../storage/saveKV";
 import { getDatabase, setDatabaseLite } from "../storage/database.svelte";
-import { writeSaveFile } from "../storage/saveFile";
-import { relaunch } from "@tauri-apps/plugin-process";
+import { restoreTauriDatabase } from "../storage/tauriRestore";
 import { decryptBuffer, encryptBuffer, sleep } from "../util";
 import { hubURL } from "../characterCards";
 import { language } from "src/lang";
@@ -594,17 +593,21 @@ export async function LoadLocalBackup(file: File){
             return
         }
 
-        setDatabaseLite(dbData);
-        saveKV.load(kvData);
-        requiresFullEncoderReload.state = true;
         if (isTauri) {
-            await writeSaveFile('database/database.bin', db);
-            await relaunch();
+            try {
+                await restoreTauriDatabase(db);
+            } catch (error) {
+                alertError(String(error))
+                return
+            }
             alertStore.set({
                 type: "wait",
                 msg: "Success, Refreshing your app."
             });
         } else {
+            setDatabaseLite(dbData);
+            saveKV.load(kvData);
+            requiresFullEncoderReload.state = true;
             await forageStorage.setItem('database/database.bin', db);
             location.search = '';
             alertStore.set({

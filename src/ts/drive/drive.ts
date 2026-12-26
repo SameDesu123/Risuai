@@ -1,11 +1,10 @@
 import { alertConfirm, alertError, alertInput, alertNormal, alertSelect, alertStore } from "../alert";
 import { getDatabase, type Database } from "../storage/database.svelte";
-import { writeSaveFile } from "../storage/saveFile";
+import { restoreTauriDatabase } from "../storage/tauriRestore";
 import { forageStorage, getUncleanables, openURL } from "../globalApi.svelte";
 import { isTauri } from "src/ts/platform"
 import { BaseDirectory, exists, readFile, readDir, writeFile } from "@tauri-apps/plugin-fs";
 import { language } from "../../lang";
-import { relaunch } from '@tauri-apps/plugin-process';
 import { sleep } from "../util";
 import { hubURL } from "../characterCards";
 import { decodeRisuSave, encodeRisuSave } from "../storage/risuSave";
@@ -429,10 +428,10 @@ async function loadDriveData(ACCESS_TOKEN:string, mode: 'backup'|'sync'):Promise
         const dbData = await encodeRisuSave(db, { compression: true, kv: mode === 'sync' ? saveKV : saveKVSourceFromData(kv) })
 
         if(isTauri){
-            await writeSaveFile('database/database.bin', dbData)
-            lastSaved = Date.now()
-            localStorage.setItem('risu_lastsaved', `${lastSaved}`)
-            relaunch()
+            await restoreTauriDatabase(dbData, () => {
+                lastSaved = Date.now()
+                localStorage.setItem('risu_lastsaved', `${lastSaved}`)
+            })
             alertStore.set({
                 type: "wait",
                 msg: "Success, Refreshing your app."

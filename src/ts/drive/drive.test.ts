@@ -101,7 +101,8 @@ vi.mock(import('../process/coldstorage.svelte'), () => ({
     },
 }) as any)
 
-import { checkDriver, checkDriverInit } from './drive'
+let checkDriver: typeof import('./drive').checkDriver
+let checkDriverInit: typeof import('./drive').checkDriverInit
 
 type FakeFile = {
     id: string
@@ -218,7 +219,12 @@ async function restoreOnEmptyDevice() {
     return state.device
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+    // A successful Tauri restore blocks saves for the lifetime of this instance.
+    vi.resetModules()
+    const driver = await import('./drive')
+    checkDriver = driver.checkDriver
+    checkDriverInit = driver.checkDriverInit
     drive = new FakeDrive()
     vi.stubGlobal('fetch', drive.fetch)
     state.token = 'token'
