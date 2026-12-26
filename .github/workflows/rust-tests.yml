@@ -1,0 +1,39 @@
+name: 'rust-tests'
+
+# Runs the Tauri save file tests. Only for this ci branch, not for main.
+
+on:
+  push:
+    branches:
+      - 'ci/tauri-atomic-saves-test-20261226'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  save-file-tests:
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ['windows-latest', 'macos-26-intel']
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - name: create a placeholder frontend
+        shell: bash
+        run: |
+          mkdir -p dist
+          echo '<!doctype html>' > dist/index.html
+      - name: run save file tests
+        shell: bash
+        working-directory: src-tauri
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: cargo test save_file -- --nocapture
