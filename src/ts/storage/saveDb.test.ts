@@ -53,7 +53,8 @@ vi.mock('./nodeStorage', () => ({}))
 vi.mock('./opfsStorage', () => ({}))
 vi.mock('src/lang', () => ({}))
 
-import { saveDb } from '../globalApi.svelte'
+import { saveDb, saving } from '../globalApi.svelte'
+import { beginTauriSave } from './tauriRestore'
 
 beforeEach(() => {
     vi.resetAllMocks()
@@ -104,4 +105,20 @@ it('does not repeat the primary write when only the backup failed', async () => 
     void saveDb()
     await vi.advanceTimersByTimeAsync(20000)
     expect(state.write).toHaveBeenCalledOnce()
+})
+
+it('keeps the saving icon visible for a moment without blocking a restore', async () => {
+    void saveDb()
+    for (let i = 0; i < 30 && state.backup.mock.calls.length === 0; i++) {
+        await vi.advanceTimersByTimeAsync(100)
+    }
+    expect(state.backup).toHaveBeenCalledOnce()
+    expect(saving.state).toBe(true)
+    const finish = beginTauriSave()
+    expect(finish).toBeTypeOf('function')
+    finish()
+    await vi.advanceTimersByTimeAsync(350)
+    expect(saving.state).toBe(true)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(saving.state).toBe(false)
 })
