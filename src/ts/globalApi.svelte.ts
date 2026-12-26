@@ -412,10 +412,19 @@ export async function saveDb() {
     }
 
     let encoder = new RisuSaveEncoder({ splitChats: wantsSplitChats() })
-    await encoder.init(getDatabase(), {
-        compression: forageStorage.isAccount,
-        kv: saveKV
-    })
+    let retryTauriSave = false
+    try {
+        await encoder.init(getDatabase(), {
+            compression: forageStorage.isAccount,
+            kv: saveKV
+        })
+    } catch (error) {
+        if (!isTauri) throw error
+        // Creating a missing remote block can fail before the save loop even starts.
+        console.error(error)
+        requiresFullEncoderReload.state = true
+        retryTauriSave = true
+    }
 
     $effect.root(() => {
 
@@ -484,7 +493,7 @@ export async function saveDb() {
             pausedForSionywLogin = false
         }
         //SaveKV is not reactive: it reports its own changes
-        if (!changed && !saveKV.hasDirty() && !pendingCharacterSavesDue()) {
+        if (!retryTauriSave && !changed && !saveKV.hasDirty() && !pendingCharacterSavesDue()) {
             await sleep(500)
             continue
         }
@@ -496,7 +505,8 @@ export async function saveDb() {
         let toSave: toSaveType | null = null
         let characterDirty: string[] = []
         try {
-
+            // Restoring the tracker alone does not wake the loop after a failed write.
+            retryTauriSave = isTauri && !gotChannel
             if (encoder.splitChats !== wantsSplitChats()) {
                 //the split chat setting was toggled: rebuild every block in the new format
                 requiresFullEncoderReload.state = true
@@ -569,6 +579,8 @@ export async function saveDb() {
             const dbData = new Uint8Array(encoded)
             if (isTauri) {
                 await writeSaveFile('database/database.bin', dbData)
+                // A failure in backup rotation should not keep rewriting the primary file.
+                retryTauriSave = false
                 await writeFile(`database/dbbackup-${(Date.now() / 100).toFixed()}.bin`, dbData, { baseDir: BaseDirectory.AppData });
             }
             else {
@@ -603,7 +615,6 @@ export async function saveDb() {
                 savetrys = 0
                 console.error(error)
                 await sleep(1000)
-                saving.state = false
                 continue
             }
             savetrys += 1
@@ -614,10 +625,10 @@ export async function saveDb() {
             else {
                 console.error(error)
             }
-            await sleep(1000)
+            await sleep(retryTauriSave ? Math.min(1000 * 2 ** (savetrys - 1), 10000) : 1000)
+        } finally {
+            saving.state = false
         }
-
-        saving.state = false
     }
 }
 
