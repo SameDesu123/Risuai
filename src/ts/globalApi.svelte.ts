@@ -316,6 +316,7 @@ export let requiresFullEncoderReload = $state({
 })
 
 const debounceTime = 500; // 500 milliseconds
+const savingIconTime = 500 // keep the saving icon visible for this long after a save
 // a plugin that keeps patching characters would otherwise push the save back forever
 const pendingCharacterSavesMaxWait = 2000 // milliseconds
 
@@ -516,7 +517,7 @@ export async function saveDb() {
         let kvDirty: string[] = []
         let toSave: toSaveType | null = null
         let characterDirty: string[] = []
-        let nextAttemptDelay = 500
+        let nextAttemptDelay = savingIconTime
         try {
             // Restoring the tracker alone does not wake the loop after a failed write.
             retryTauriSave = isTauri && !gotChannel
@@ -639,10 +640,12 @@ export async function saveDb() {
             }
             nextAttemptDelay = retryTauriSave ? Math.min(1000 * 2 ** (savetrys - 1), 10000) : 1000
         } finally {
+            // the files are written, so a restore does not have to wait for the icon
             finishSave?.()
+            await sleep(savingIconTime)
             saving.state = false
         }
-        await sleep(nextAttemptDelay)
+        await sleep(nextAttemptDelay - savingIconTime)
     }
 }
 
