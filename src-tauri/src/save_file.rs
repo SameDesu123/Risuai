@@ -7,7 +7,8 @@ use std::{
     fs::{self, File},
     io::{self, Write},
     path::{Component, Path},
-    sync::Mutex,
+    sync::{Mutex, Once},
+    time::Duration,
 };
 
 use tauri::{
@@ -15,7 +16,7 @@ use tauri::{
     AppHandle, Manager,
 };
 
-// The temporary file has a fixed name, so writes must not overlap.
+// Serialize replacements, including the Windows retry window.
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 /// Replaces a file in the app data folder with the request body.
@@ -42,6 +43,12 @@ pub async fn write_save_file(app: AppHandle, request: Request<'_>) -> Result<(),
     let data = body_bytes(request.body())?;
 
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    // Scan only the application save directories, once per process.
+    static CLEANUP: Once = Once::new();
+    CLEANUP.call_once(|| {
+        clean_stale_temps(&base.join("database"));
+        clean_stale_temps(&base.join("remotes"));
+    });
     replace_file(&base.join(path), &data, fsync)
         .map_err(|e| format!("failed to save {}: {e}", path.display()))
 }
@@ -68,29 +75,59 @@ fn is_inside_base(path: &Path) -> bool {
     path.file_name().is_some() && path.components().all(|c| matches!(c, Component::Normal(_)))
 }
 
+const TEMP_PREFIX: &str = ".risu-save-";
+
+fn clean_stale_temps(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(id) = name
+            .to_str()
+            .and_then(|s| s.strip_prefix(TEMP_PREFIX))
+            .and_then(|s| s.strip_suffix(".tmp"))
+        else {
+            continue;
+        };
+        if id.len() != 36 || uuid::Uuid::parse_str(id).is_err() {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        let age = meta.modified().ok().and_then(|time| time.elapsed().ok());
+        if meta.is_file() && age.is_some_and(|age| age >= Duration::from_secs(86400)) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn replace_file(path: &Path, data: &[u8], fsync: bool) -> io::Result<()> {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
     // Renaming over a symlink would replace the link, so work next to the real file.
     let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let mut temp = target.clone().into_os_string();
-    temp.push(".tmp");
-
-    let result =
-        write_file(Path::new(&temp), data, fsync).and_then(|_| rename(Path::new(&temp), &target));
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
+    let temp = target.with_file_name(format!("{TEMP_PREFIX}{}.tmp", uuid::Uuid::new_v4()));
+    replace_with_temp(&target, &temp, |mut file| {
+        file.write_all(data)?;
+        if fsync {
+            file.sync_all()?;
+        }
+        Ok(())
+    })
 }
 
-fn write_file(path: &Path, data: &[u8], fsync: bool) -> io::Result<()> {
-    let mut file = File::create(path)?;
-    file.write_all(data)?;
-    if fsync {
-        file.sync_all()?;
+fn replace_with_temp(
+    target: &Path,
+    temp: &Path,
+    write: impl FnOnce(File) -> io::Result<()>,
+) -> io::Result<()> {
+    // Only clean up a file we created. A collision must leave the existing file alone.
+    let file = File::options().write(true).create_new(true).open(temp)?;
+    let result = write(file).and_then(|_| rename(temp, target));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
     }
-    Ok(())
+    result
 }
 
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
@@ -155,9 +192,13 @@ mod tests {
         let dir = TempDir::new();
         let file = dir.0.join("database.bin");
         fs::write(&file, b"old").unwrap();
-        // the temporary file cannot be created
-        fs::create_dir(dir.0.join("database.bin.tmp")).unwrap();
-        assert!(replace_file(&file, b"new", true).is_err());
+        let temp = dir.0.join("test.tmp");
+        let result = replace_with_temp(&file, &temp, |mut out| {
+            out.write_all(b"partial")?;
+            Err(io::Error::other("write failed"))
+        });
+        assert!(result.is_err());
+        assert!(!temp.exists());
         assert_eq!(fs::read(&file).unwrap(), b"old");
     }
 
@@ -167,18 +208,45 @@ mod tests {
         let file = dir.0.join("database.bin");
         fs::create_dir_all(file.join("child")).unwrap();
         assert!(replace_file(&file, b"new", true).is_err());
-        assert!(!dir.0.join("database.bin.tmp").exists());
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
     }
 
     #[test]
-    fn overwrites_a_leftover_temporary_file() {
+    fn a_collision_does_not_truncate_or_remove_existing_files() {
         let dir = TempDir::new();
         let file = dir.0.join("database.bin");
-        // longer than the new content, as left by a save that was killed
-        fs::write(dir.0.join("database.bin.tmp"), b"a cut-off longer save").unwrap();
+        let temp = dir.0.join("database.bin.tmp");
+        fs::write(&file, b"old").unwrap();
+        fs::write(&temp, b"unrelated").unwrap();
+        let err = replace_with_temp(&file, &temp, |_| Ok(())).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&file).unwrap(), b"old");
         replace_file(&file, b"new", true).unwrap();
+        assert_eq!(fs::read(&temp).unwrap(), b"unrelated");
         assert_eq!(fs::read(&file).unwrap(), b"new");
-        assert!(!dir.0.join("database.bin.tmp").exists());
+    }
+
+    #[test]
+    fn cleanup_only_removes_stale_save_temps() {
+        let dir = TempDir::new();
+        let temp = || {
+            dir.0
+                .join(format!("{TEMP_PREFIX}{}.tmp", uuid::Uuid::new_v4()))
+        };
+        let stale = temp();
+        let fresh = temp();
+        let other = dir.0.join("database.bin.tmp");
+        for file in [&stale, &other] {
+            File::create(file)
+                .unwrap()
+                .set_modified(std::time::SystemTime::now() - Duration::from_secs(172800))
+                .unwrap();
+        }
+        fs::write(&fresh, b"in use").unwrap();
+        clean_stale_temps(&dir.0);
+        assert!(!stale.exists());
+        assert!(fresh.exists());
+        assert!(other.exists());
     }
 
     #[test]
@@ -238,7 +306,7 @@ mod tests {
         let handle = open();
         assert!(replace_file(&file, b"new", true).is_err());
         assert_eq!(fs::read(&file).unwrap(), b"old");
-        assert!(!dir.0.join("database.bin.tmp").exists());
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
         drop(handle);
 
         let handle = open();
