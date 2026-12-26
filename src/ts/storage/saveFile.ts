@@ -8,10 +8,13 @@ import { getDatabase } from "./database.svelte"
  * @param path - Path relative to the app data folder. Its folder must exist.
  */
 export async function writeSaveFile(path: string, data: Uint8Array) {
-    await invoke('write_save_file', data, {
+    const warning = await invoke<string | null>('write_save_file', data, {
         headers: {
             path: encodeURIComponent(path),
             fsync: `${getDatabase()?.fsyncOnSave ?? true}`,
         }
     })
+    // The replacement is already visible. Rejecting here could let the old
+    // database overwrite a successful restore.
+    if (warning) console.warn(warning)
 }

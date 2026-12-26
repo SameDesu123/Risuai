@@ -23,8 +23,13 @@ static WRITE_LOCK: Mutex<()> = Mutex::new(());
 ///
 /// Headers: `path` (relative to the app data folder, percent-encoded) and
 /// `fsync` (`true` to wait until the data is on the disk before replacing).
+/// A successful replacement may carry a directory sync warning. Only errors
+/// before replacement should cause the caller to retry or cancel a restore.
 #[tauri::command]
-pub async fn write_save_file(app: AppHandle, request: Request<'_>) -> Result<(), String> {
+pub async fn write_save_file(
+    app: AppHandle,
+    request: Request<'_>,
+) -> Result<Option<String>, String> {
     let header = |name: &str| {
         request
             .headers()
@@ -101,7 +106,7 @@ fn clean_stale_temps(dir: &Path) {
     }
 }
 
-fn replace_file(path: &Path, data: &[u8], fsync: bool) -> io::Result<()> {
+fn replace_file(path: &Path, data: &[u8], fsync: bool) -> io::Result<Option<String>> {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
     // Renaming over a symlink would replace the link, so work next to the real file.
@@ -113,7 +118,22 @@ fn replace_file(path: &Path, data: &[u8], fsync: bool) -> io::Result<()> {
             file.sync_all()?;
         }
         Ok(())
-    })
+    })?;
+
+    // The new name belongs to the directory. Sync it after rename, while the
+    // replacement lock is still held. Windows cannot open directories this way.
+    #[cfg(unix)]
+    if fsync {
+        if let Some(parent) = target.parent() {
+            if let Err(error) = File::open(parent).and_then(|dir| dir.sync_all()) {
+                return Ok(Some(format!(
+                    "Replaced {} but could not sync its directory: {error}",
+                    path.display()
+                )));
+            }
+        }
+    }
+    Ok(None)
 }
 
 fn replace_with_temp(
@@ -181,7 +201,7 @@ mod tests {
             (&b"a long first version"[..], true),
             (&b"second"[..], false),
         ] {
-            replace_file(&file, data, fsync).unwrap();
+            assert_eq!(replace_file(&file, data, fsync).unwrap(), None);
             assert_eq!(fs::read(&file).unwrap(), data);
             assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
         }
@@ -221,7 +241,7 @@ mod tests {
         let err = replace_with_temp(&file, &temp, |_| Ok(())).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(&file).unwrap(), b"old");
-        replace_file(&file, b"new", true).unwrap();
+        assert_eq!(replace_file(&file, b"new", true).unwrap(), None);
         assert_eq!(fs::read(&temp).unwrap(), b"unrelated");
         assert_eq!(fs::read(&file).unwrap(), b"new");
     }
@@ -254,14 +274,14 @@ mod tests {
         const SIZE: usize = 1 << 20;
         let dir = TempDir::new();
         let file = dir.0.join("database.bin");
-        replace_file(&file, &vec![0; SIZE], false).unwrap();
+        assert_eq!(replace_file(&file, &vec![0; SIZE], false).unwrap(), None);
         std::thread::scope(|scope| {
             let writers: Vec<_> = (1..=4u8)
                 .map(|id| {
                     let file = &file;
                     scope.spawn(move || {
                         for _ in 0..20 {
-                            replace_file(file, &vec![id; SIZE], false).unwrap();
+                            assert_eq!(replace_file(file, &vec![id; SIZE], false).unwrap(), None);
                         }
                     })
                 })
@@ -314,7 +334,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(150));
             drop(handle);
         });
-        replace_file(&file, b"new", true).unwrap();
+        assert_eq!(replace_file(&file, b"new", true).unwrap(), None);
         closer.join().unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"new");
     }
@@ -326,7 +346,7 @@ mod tests {
         let (real, link) = (dir.0.join("real.bin"), dir.0.join("database.bin"));
         fs::write(&real, b"old").unwrap();
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        replace_file(&link, b"new", true).unwrap();
+        assert_eq!(replace_file(&link, b"new", true).unwrap(), None);
         assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
         assert_eq!(fs::read(&real).unwrap(), b"new");
     }

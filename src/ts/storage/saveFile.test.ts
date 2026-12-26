@@ -34,3 +34,15 @@ it('reports a failed write to the caller', async () => {
         'failed to save database/database.bin: disk full'
     )
 })
+
+it('keeps a committed restore successful when directory sync fails', async () => {
+    const warning = 'Replaced database.bin but could not sync its directory'
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+        mocks.invoke.mockResolvedValueOnce(warning)
+        await expect(writeSaveFile('database/database.bin', new Uint8Array([1]))).resolves.toBeUndefined()
+        expect(log).toHaveBeenCalledExactlyOnceWith(warning)
+    } finally {
+        log.mockRestore()
+    }
+})
