@@ -152,6 +152,46 @@ describe.each([false, true])('LoadLocalBackup (isTauri: %s)', (isTauri) => {
         expect(decryptBuffer).not.toHaveBeenCalled()
     })
 
+    if (isTauri) {
+        it('keeps the live DB and KV on write failure and allows saving again', async () => {
+            const { beginTauriSave } = await import('../storage/tauriRestore')
+            vi.mocked(writeSaveFile).mockRejectedValueOnce('rename failed')
+            await restore(false)
+            expect(alertError).toHaveBeenCalledExactlyOnceWith('rename failed')
+            expect(setDatabaseLite).not.toHaveBeenCalled()
+            expect(saveKV.load).not.toHaveBeenCalled()
+            expect(requiresFullEncoderReload.state).toBe(false)
+            expect(relaunch).not.toHaveBeenCalled()
+            const finish = beginTauriSave()
+            expect(finish).toBeTypeOf('function')
+            finish()
+        })
+
+        it('drains active saves and blocks stale writes until restart', async () => {
+            const { beginTauriSave, restoreTauriDatabase } = await import('../storage/tauriRestore')
+            const finish = beginTauriSave()
+            const pending = restoreTauriDatabase(plaintext)
+            await Promise.resolve()
+            expect(writeSaveFile).not.toHaveBeenCalled()
+            finish()
+            expect(beginTauriSave()).toBeNull()
+            await pending
+            expect(writeSaveFile).toHaveBeenCalledOnce()
+            expect(relaunch).toHaveBeenCalledOnce()
+            expect(beginTauriSave()).toBeNull()
+        })
+
+        it('reloads the saved database if the native restart fails', async () => {
+            const { beginTauriSave } = await import('../storage/tauriRestore')
+            vi.stubGlobal('location', { reload })
+            vi.mocked(relaunch).mockRejectedValueOnce('restart failed')
+            await restore(false)
+            expect(reload).toHaveBeenCalledOnce()
+            expect(beginTauriSave()).toBeNull()
+            expect(alertError).not.toHaveBeenCalled()
+        })
+    }
+
     it.each([true, false])('restores a valid backup (encrypted: %s)', async (encrypted) => {
         await restore(encrypted)
         if (encrypted) {
@@ -163,15 +203,17 @@ describe.each([false, true])('LoadLocalBackup (isTauri: %s)', (isTauri) => {
         }
         const restoredBytes = encrypted ? plaintext : ciphertext
         expect(decodeRisuSave).toHaveBeenCalledExactlyOnceWith(restoredBytes)
-        expect(setDatabaseLite).toHaveBeenCalledExactlyOnceWith(database)
-        expect(saveKV.load).toHaveBeenCalledExactlyOnceWith(kv)
         expect(confirmIncompleteColdStorageOperation).toHaveBeenCalledExactlyOnceWith(database, [], 'restore')
-        expect(requiresFullEncoderReload.state).toBe(true)
+        expect(requiresFullEncoderReload.state).toBe(!isTauri)
         if (isTauri) {
+            expect(setDatabaseLite).not.toHaveBeenCalled()
+            expect(saveKV.load).not.toHaveBeenCalled()
             expect(writeSaveFile).toHaveBeenCalledExactlyOnceWith('database/database.bin', restoredBytes)
             expect(relaunch).toHaveBeenCalledOnce()
             expect(forageStorage.setItem).not.toHaveBeenCalled()
         } else {
+            expect(setDatabaseLite).toHaveBeenCalledExactlyOnceWith(database)
+            expect(saveKV.load).toHaveBeenCalledExactlyOnceWith(kv)
             expect(forageStorage.setItem).toHaveBeenCalledExactlyOnceWith('database/database.bin', restoredBytes)
             expect(reload).toHaveBeenCalledExactlyOnceWith('')
             expect(writeSaveFile).not.toHaveBeenCalled()

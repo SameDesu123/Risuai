@@ -27,6 +27,7 @@ import { defaultJailbreak, defaultMainPrompt, oldJailbreak, oldMainPrompt } from
 import { loadRisuAccountData } from "./drive/accounter";
 import { decodeRisuSave, RisuSaveEncoder, type toSaveType } from "./storage/risuSave";
 import { saveKV } from "./storage/saveKV";
+import { beginTauriSave } from "./storage/tauriRestore";
 import { writeSaveFile } from "./storage/saveFile";
 import { registerSaveChangeTracking } from "./storage/saveChangeTracking.svelte";
 import { AutoStorage } from "./storage/autoStorage";
@@ -413,6 +414,10 @@ export async function saveDb() {
 
     let encoder = new RisuSaveEncoder({ splitChats: wantsSplitChats() })
     let retryTauriSave = false
+    let finishInit: (() => void) | undefined
+    if (isTauri) {
+        while (!(finishInit = beginTauriSave())) await sleep(500)
+    }
     try {
         await encoder.init(getDatabase(), {
             compression: forageStorage.isAccount,
@@ -424,6 +429,8 @@ export async function saveDb() {
         console.error(error)
         requiresFullEncoderReload.state = true
         retryTauriSave = true
+    } finally {
+        finishInit?.()
     }
 
     $effect.root(() => {
@@ -498,12 +505,18 @@ export async function saveDb() {
             continue
         }
 
+        const finishSave = isTauri ? beginTauriSave() : null
+        if (isTauri && !finishSave) {
+            await sleep(500)
+            continue
+        }
         saving.state = true
         const hadChange = changed
         changed = false
         let kvDirty: string[] = []
         let toSave: toSaveType | null = null
         let characterDirty: string[] = []
+        let nextAttemptDelay = 500
         try {
             // Restoring the tracker alone does not wake the loop after a failed write.
             retryTauriSave = isTauri && !gotChannel
@@ -599,7 +612,6 @@ export async function saveDb() {
             savetrys = 0
             toSave = null
             await saveDbKei()
-            await sleep(500)
         } catch (error) {
             //the KV blocks were not written; encode them again on the next attempt
             saveKV.markDirty(kvDirty)
@@ -625,10 +637,12 @@ export async function saveDb() {
             else {
                 console.error(error)
             }
-            await sleep(retryTauriSave ? Math.min(1000 * 2 ** (savetrys - 1), 10000) : 1000)
+            nextAttemptDelay = retryTauriSave ? Math.min(1000 * 2 ** (savetrys - 1), 10000) : 1000
         } finally {
+            finishSave?.()
             saving.state = false
         }
+        await sleep(nextAttemptDelay)
     }
 }
 
