@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte'
     import { language } from 'src/lang'
-    import { permissionPromptStore } from 'src/ts/permission/prompt'
+    import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
 
     interface Props {
@@ -38,7 +38,8 @@
     <h1 id={titleId} tabindex="-1" autofocus class="text-lg font-bold outline-hidden">
         {language.permission.requestTitle}
     </h1>
-    <p class="mt-3 wrap-anywhere whitespace-pre-wrap">{message}</p>
+    <!-- Korean wraps between words. Chinese has no spaces to wrap at, so it keeps the default. -->
+    <p class={['mt-3 wrap-anywhere whitespace-pre-wrap', DBState.db.language === 'ko' && 'break-keep']}>{message}</p>
     <div class="mt-6 flex justify-end gap-2">
         <Button styled="outlined" onclick={() => answer(false)}>{language.permission.deny}</Button>
         <Button disabled={!canAllow} onclick={() => answer(true)}>{language.permission.allow}</Button>
