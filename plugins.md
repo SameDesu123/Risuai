@@ -1257,6 +1257,26 @@ Ask when the user starts something that needs the permission, not when the plugi
 
 `'dbWrite'` is requested automatically by `setDatabase`, `setDatabaseLite`, `patchDatabase`, `setCharacter`, `setCharacterToIndex` and `setChatToIndex`. If the user declines, the write is skipped.
 
+Every API that needs a permission reports when the user declined it:
+
+| API | If declined |
+|-----|-------------|
+| `requestPluginPermission`, `sendChat`, `patchDatabase` | `false` |
+| `setDatabase`, `setDatabaseLite`, `setCharacter`, `setCharacterToIndex`, `setChatToIndex` | `false`, nothing is written |
+| `addRisuReplacer`, `addRisuChatListener` | `false`, nothing is added |
+| `addText` of an embedding index | `false`, nothing is indexed |
+| `getDatabase`, `getRootDocument`, `getFetchLogs`, `readInlay`, `createInlay`, `registerBodyIntercepter`, `createEmbeddingIndex` | `null` |
+| `similaritySearchScored` | An empty array |
+| `addProvider` | The provider function is not called, and the request fails with a message for the user |
+
+`null` from `readInlay` can also mean that there is no such inlay, and an empty array that there was nothing to search. Use `queryPluginPermission` to tell them apart.
+
+```javascript
+if (!(await Risuai.setCharacter(character))) {
+  await Risuai.alertError('Not saved: the plugin may not modify the database.');
+}
+```
+
 ### Fetch Logs
 
 Access a log of recent LLM HTTP requests (requires `'fetchLogs'` permission):

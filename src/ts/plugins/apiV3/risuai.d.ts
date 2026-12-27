@@ -1271,9 +1271,10 @@ interface EmbeddingIndex {
      * Embeddings share a cache with the app's other embedding features.
      * Checks the `embedding` permission on every call; does nothing if it is denied.
      * @param texts - Array of text strings to index
+     * @returns `false` if the user declined the `embedding` permission, otherwise `true`
      * @throws Error if `texts` is not an array of strings
      */
-    addText(texts: string[]): Promise<void>;
+    addText(texts: string[]): Promise<boolean>;
 
     /**
      * Searches the index for texts most similar to the query, returning scored results.
@@ -1350,15 +1351,17 @@ interface RisuaiPluginAPI {
 
     /**
      * Gets the root document for safe DOM access
-     * @returns Promise resolving to SafeDocument for the main Risuai document
+     * @returns Promise resolving to SafeDocument for the main Risuai document, or null if the user
+     * declined the `mainDom` permission
      *
      * @example
      * ```typescript
      * const doc = await risuai.getRootDocument();
+     * if (!doc) return;
      * const element = await doc.querySelector('.chat-container');
      * ```
      */
-    getRootDocument(): Promise<SafeDocument>;
+    getRootDocument(): Promise<SafeDocument | null>;
 
     /**
      * Creates a mutation observer for monitoring DOM changes
@@ -1386,6 +1389,7 @@ interface RisuaiPluginAPI {
      * Replaces the whole character. Never pass a character read with getDatabase field
      * filtering: the fields that were filtered out would be deleted. Use patchDatabase() for those.
      * @param character - Character object to set
+     * @returns `false` if the user declined the `dbWrite` permission, so nothing was written; otherwise `true`
      *
      * @example
      * ```typescript
@@ -1394,7 +1398,7 @@ interface RisuaiPluginAPI {
      * await risuai.setCharacter(char);
      * ```
      */
-    setCharacter(character: any): Promise<void>;
+    setCharacter(character: any): Promise<boolean>;
 
     /**
      * @deprecated Use getCharacter() instead
@@ -1404,7 +1408,7 @@ interface RisuaiPluginAPI {
     /**
      * @deprecated Use setCharacter() instead
      */
-    setChar(character: any): Promise<void>;
+    setChar(character: any): Promise<boolean>;
 
         /**
      * Gets a character by index
@@ -1419,8 +1423,9 @@ interface RisuaiPluginAPI {
      * filtering: the fields that were filtered out would be deleted. Use patchDatabase() for those.
      * @param index - Character index
      * @param character - Character object to save
+     * @returns `false` if the user declined the `dbWrite` permission, so nothing was written; otherwise `true`
      */
-    setCharacterToIndex(index: number, character: any): Promise<void>;
+    setCharacterToIndex(index: number, character: any): Promise<boolean>;
 
     /**
      * Gets a chat by index
@@ -1476,8 +1481,9 @@ interface RisuaiPluginAPI {
      * @param characterIndex - Character index
      * @param chatIndex - Chat index
      * @param chat - Chat object to save
+     * @returns `false` if the user declined the `dbWrite` permission, so nothing was written; otherwise `true`
      */
-    setChatToIndex(characterIndex: number, chatIndex: number, chat: any): Promise<void>;
+    setChatToIndex(characterIndex: number, chatIndex: number, chat: any): Promise<boolean>;
 
     /**
      * Gets the current character index
@@ -1672,8 +1678,9 @@ interface RisuaiPluginAPI {
      * Keys read with getDatabase field filtering are ignored. Use patchDatabase() for those.
      * Requires the `dbWrite` permission; the write is skipped if the user declines.
      * @param db - DatabaseSubset object to save, excluding `plugins`
+     * @returns `false` if the user declined the `dbWrite` permission, so nothing was written; otherwise `true`
      */
-    setDatabaseLite(db: Omit<DatabaseSubset, 'plugins'>): Promise<void>;
+    setDatabaseLite(db: Omit<DatabaseSubset, 'plugins'>): Promise<boolean>;
 
     /**
      * Sets the database (full save with sync)
@@ -1682,8 +1689,9 @@ interface RisuaiPluginAPI {
      * Keys read with getDatabase field filtering are ignored. Use patchDatabase() for those.
      * Requires the `dbWrite` permission; the write is skipped if the user declines.
      * @param db - DatabaseSubset object to save
+     * @returns `false` if the user declined the `dbWrite` permission, so nothing was written; otherwise `true`
      */
-    setDatabase(db: DatabaseSubset): Promise<void>;
+    setDatabase(db: DatabaseSubset): Promise<boolean>;
 
     // ========== Color Scheme APIs ==========
 
@@ -2021,6 +2029,7 @@ interface RisuaiPluginAPI {
      * Adds a replacer for modifying messages
      * @param type - Replacer type
      * @param func - Replacer function
+     * @returns `false` if the user declined the `replacer` permission, so it was not added; otherwise `true`
      *
      * Types:
      * - 'beforeRequest': Modify messages before sending to AI
@@ -2045,11 +2054,11 @@ interface RisuaiPluginAPI {
     addRisuReplacer(
         type: 'beforeRequest',
         func: (messages: OpenAIChat[], type: string) => OpenAIChat[] | Promise<OpenAIChat[]>
-    ): Promise<void>;
+    ): Promise<boolean>;
     addRisuReplacer(
         type: 'afterRequest',
         func: (content: string, type: string) => string | Promise<string>
-    ): Promise<void>;
+    ): Promise<boolean>;
 
     /**
      * Removes a replacer
@@ -2093,6 +2102,7 @@ interface RisuaiPluginAPI {
      *
      * @param mode - Listener mode
      * @param func - Listener function. Receives the current character, chat, and generated message index.
+     * @returns `false` if the user declined the `replacer` permission, so it was not added; otherwise `true`
      *
      * @example
      * ```typescript
@@ -2106,7 +2116,7 @@ interface RisuaiPluginAPI {
     addRisuChatListener(
         mode: 'output',
         func: (arg: ChatOutputListenerArg) => void | Promise<void>
-    ): Promise<void>;
+    ): Promise<boolean>;
 
     /**
      * Removes a chat listener.
@@ -2346,8 +2356,9 @@ interface RisuaiPluginAPI {
     /**
      * Sends a chat message as if it were sent by the user, triggering the normal chat processing flow.
      * @param message - The chat message to send, if string is a blank message, it will trigger the send action without adding a new message.
+     * @returns `false` if the user declined the `sendChat` permission, otherwise `true`
      */
-    sendChat(message: string): Promise<void>;
+    sendChat(message: string): Promise<boolean>;
 
     // ========== Embedding / Similarity Search ==========
 

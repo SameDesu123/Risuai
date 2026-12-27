@@ -483,16 +483,16 @@ class EmbeddingIndex {
         this.#checkPermission = checkPermission;
     }
 
-    public async addText(texts: string[]) {
+    public async addText(texts: string[]): Promise<boolean> {
         if(!await this.#checkPermission()){
-            return;
+            return false;
         }
         if(!Array.isArray(texts) || !texts.every((text) => typeof text === 'string')){
             throw new Error("texts must be an array of strings");
         }
         const newTexts = [...new Set(texts)].filter((text) => !this.#indexedTexts.has(text));
         if(newTexts.length === 0){
-            return;
+            return true;
         }
         // Reserve before awaiting so concurrent calls with the same text do not both add it.
         for(const text of newTexts){
@@ -509,6 +509,7 @@ class EmbeddingIndex {
             }
             throw error;
         }
+        return true;
     }
 
     public async similaritySearchScored(query: string): Promise<[string, number][]> {
@@ -702,11 +703,15 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
         }
         return db
     }
+    // Resolves to false if the user declined, so the plugin can tell that nothing was written
     const withDbWrite = <A extends any[]>(write: (...args: A) => unknown) => {
         return (...args: A) => permissions.guard(
             'dbWrite',
-            async () => { await write(...args) },
-            undefined
+            async () => {
+                await write(...args)
+                return true
+            },
+            false
         )
     }
     return {
@@ -793,20 +798,22 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             //permission check for replacer
             const conf = await permissions.request('replacer');
             if(!conf){
-                return;
+                return false;
             }
             oldApis.addRisuReplacer(name, func as any);
             addPluginUnloadCallback(plugin.name, () => oldApis.removeRisuReplacer(name, func as any));
+            return true;
         },
         removeRisuReplacer: oldApis.removeRisuReplacer,
         addRisuChatListener: async (mode:'output', func:Function) => {
             //permission check, lets use same as replacer
             const conf = await permissions.request('replacer');
             if(!conf){
-                return;
+                return false;
             }
             oldApis.addRisuChatListener(mode, func as any);
             addPluginUnloadCallback(plugin.name, () => oldApis.removeRisuChatListener(mode, func as any));
+            return true;
         },
         removeRisuChatListener: oldApis.removeRisuChatListener,
         setDatabaseLite: withDbWrite((newDb: any) => {
