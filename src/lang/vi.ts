@@ -1448,7 +1448,7 @@ export const languageVietnamese = {
     "providerPermissionDenied": "Người dùng đã từ chối quyền truy cập nhà cung cấp của plugin.",
     "newMessageButtonTopBar": "Thanh trên cùng",
     "pluginDevelopMode": "Chế độ phát triển Plugin",
-    "mainDomAccessConsent": "Plugin {} đang yêu cầu truy cập vào Tài liệu chính, điều này có thể làm lộ thông tin nhạy cảm. Bạn có muốn cho phép không?",
+    "mainDomAccessConsent": "Plugin {} đang yêu cầu đọc và thay đổi giao diện Risuai, điều này có thể làm lộ các cuộc trò chuyện đang hiển thị và những gì bạn nhập. Bạn có muốn cho phép không?",
     "getFullDatabaseConsent": "Plugin {} đang yêu cầu truy cập vào toàn bộ cơ sở dữ liệu, điều này có thể làm lộ thông tin nhạy cảm. Bạn có muốn cho phép điều này không?",
     "enableScrollToActiveChar": "Bật cuộn đến nhân vật đang hoạt động",
     "trimStartNewChat": "Rút gọn các tin nhắn 'Bắt đầu đoạn chat mới'",

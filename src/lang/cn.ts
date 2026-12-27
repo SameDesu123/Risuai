@@ -1447,7 +1447,7 @@ export const languageChinese = {
     "pluginDevelopMode": "插件开发模式",
     "newMessageButtonTopBar": "顶栏",
     "newMessageButtonRightCenter": "右中",
-    "mainDomAccessConsent": "插件 {} 正在请求访问主文档，这可能会泄露敏感信息。是否允许？",
+    "mainDomAccessConsent": "插件 {} 正在请求读取和更改 Risuai 的界面，这可能会泄露界面上显示的对话和你输入的内容。是否允许？",
     "getFullDatabaseConsent": "插件 {} 正在请求访问完整数据库，这可能会泄露敏感信息。是否允许？",
     "fetchLogConsent": "插件 {} 正在请求获取日志，这可能会泄露敏感信息。是否允许？",
     "providerPermissionDenied": "用户拒绝了插件的服务商访问权限。",
