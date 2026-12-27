@@ -4,6 +4,8 @@
     import { DBState } from './ts/stores.svelte';
     import ChatScreen from './lib/ChatScreens/ChatScreen.svelte';
     import AlertComp from './lib/Others/AlertComp.svelte';
+    import PermissionPrompt from './lib/Others/PermissionPrompt.svelte';
+    import { permissionPromptStore } from './ts/permission/prompt';
     import RealmPopUp from './lib/UI/Realm/RealmPopUp.svelte';
     import GridChars from './lib/Others/GridCatalog.svelte';
     import WelcomeRisu from './lib/Others/WelcomeRisu.svelte';
@@ -266,6 +268,11 @@
     {#if $alertStore.type !== 'none'}
         <AlertComp />
     {/if}
+    {#key $permissionPromptStore}
+        {#if $permissionPromptStore}
+            <PermissionPrompt message={$permissionPromptStore.message} answer={$permissionPromptStore.answer} />
+        {/if}
+    {/key}
     {#if $showRealmInfoStore}
         <RealmPopUp bind:openedData={$showRealmInfoStore} />
     {/if}

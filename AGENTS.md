@@ -38,6 +38,7 @@ risuai-newest/
 | `storage/` | Data persistence layer (database, save files, platform adapters) |
 | `process/` | Core processing logic (chat, requests, memory, models) |
 | `plugins/` | Plugin system (API v3.0, sandboxing, security) |
+| `permission/` | Asking the user for consent (plugins, MCP tools, imports, browser permissions) |
 | `gui/` | GUI utilities (colorscheme, highlight, animation) |
 | `drive/` | Cloud sync and backup |
 | `translator/` | Translation system |
@@ -141,6 +142,10 @@ Key stores:
 - `settingsOpen`, `sideBarStore`, `MobileGUI` - UI state
 - `loadedStore`, `alertStore` - Application state
 - `DynamicGUI` - Responsive layout switching
+
+### Permissions
+
+Ask for consent through `src/ts/permission`, not with `alertConfirm` or browser APIs such as `Notification.requestPermission`. Permissions, their lifetimes and the questions shown are declared in `registry.ts`; `index.ts` has usage examples.
 
 ### Styling & Theming
 

@@ -34,6 +34,7 @@ import { getModelInfo, LLMFlags } from "../model/modellist";
 import { hypaMemoryV3 } from "./memory/hypav3";
 import { getModuleAssets, getModuleToggles } from "./modules";
 import { readImage } from "../globalApi.svelte";
+import { systemPermissions } from "../permission";
 import { pluginV2 } from "../plugins/plugins.svelte";
 
 export interface OpenAIChat{
@@ -2015,8 +2016,7 @@ export async function sendChat(chatProcessIndex = -1,arg:{
 
     if(DBState.db.notification){
         try {
-            const permission = await Notification.requestPermission()
-            if(permission === 'granted'){
+            if(await systemPermissions.request('notifications')){
                 const noti = new Notification('Risuai', {
                     body: result
                 })

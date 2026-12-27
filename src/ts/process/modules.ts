@@ -1,5 +1,5 @@
 import { language } from "src/lang"
-import { alertClear, alertConfirm, alertError, alertModuleSelect, alertNormal, alertStore, alertWait } from "../alert"
+import { alertClear, alertError, alertModuleSelect, alertNormal, alertStore, alertWait } from "../alert"
 import { getCurrentCharacter, getCurrentChat, getDatabase, setCurrentCharacter, setDatabase, type customscript, type loreBook, type triggerscript } from "../storage/database.svelte"
 import { AppendableBuffer, downloadFile, forageStorage, LocalWriter, readImage, saveAsset, VirtualWriter } from "../globalApi.svelte"
 import { checkPersonaBinded, selectFileByDom, sleep } from "../util"
@@ -11,6 +11,7 @@ import { DBState, HideIconStore, moduleBackgroundEmbedding, ReloadGUIPointer } f
 import {get} from "svelte/store"
 import { convertCharacterToModule, convertModuleToCharacter } from "../interchangeability"
 import { exportCharacterCard, importCharacterProcess } from "../characterCards"
+import { permissions } from "../permission"
 
 export interface MCPModule{
     url: string
@@ -120,6 +121,11 @@ export async function exportModuleLegacy(module:RisuModule, arg:{
     }
 
     return apb.buffer
+}
+
+/** Asks whether an imported character or module may use low level access. */
+export function requestLowLevelAccess(name:string){
+    return permissions.for({ kind: 'content', id: name, name }).request('lowLevelAccess')
 }
 
 export async function readModule(source:Buffer|File, arg:{
@@ -278,7 +284,7 @@ export async function readModule(source:Buffer|File, arg:{
 
     module.id = v4()
     delete module.mcp
-    if(confirmLowLevelAccess && module.lowLevelAccess && !(await alertConfirm(language.lowLevelAccessConfirm))){
+    if(confirmLowLevelAccess && module.lowLevelAccess && !(await requestLowLevelAccess(module.name))){
         module.lowLevelAccess = false
     }
     return module
@@ -333,7 +339,7 @@ export async function importModule(){
             delete importData.mcp
 
             if(importData.lowLevelAccess){
-                const conf = await alertConfirm(language.lowLevelAccessConfirm)
+                const conf = await requestLowLevelAccess(importData.name)
                 if(!conf){
                     return false
                 }

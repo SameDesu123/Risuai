@@ -1891,6 +1891,28 @@ export const languageEnglish = {
     promptDiffNoBodyContent: "No body content",
     promptDiffNotComputedYet: "No diff computed yet.",
     promptDiffNoChanges: "No changes",
+    permission: {
+        requestTitle: "Permission Request",
+        allow: "Allow",
+        deny: "Don't Allow",
+        pluginPermissions: "Permissions",
+        noneDecided: "Permissions you allow or deny for this plugin appear here.",
+        granted: "Allowed",
+        denied: "Denied until restart",
+        revoke: "Revoke",
+        askAgain: "Ask again",
+        plugin: {
+            db: "Read the database",
+            dbWrite: "Modify the database",
+            provider: "Act as an AI model provider",
+            replacer: "Read and replace chat content",
+            embedding: "Use embedding / similarity search",
+            inlay: "Read and create inlays",
+            fetchLogs: "Read request logs",
+            mainDom: "Access the main document",
+            sendChat: "Send chat messages",
+        },
+    },
 } satisfies I18nTranslation;
 
 type I18nTranslationFunction = (...args: any[]) => string;

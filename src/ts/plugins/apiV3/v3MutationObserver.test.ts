@@ -79,11 +79,11 @@ vi.mock('src/ts/stores.svelte', async () => {
     }
 })
 
-vi.mock('src/ts/alert', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('src/ts/alert')>()
+vi.mock('src/ts/permission/prompt', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('src/ts/permission/prompt')>()
     return {
         ...actual,
-        alertConfirm: vi.fn(async () => true),
+        promptForPermission: vi.fn(async () => true),
     }
 })
 

@@ -35,6 +35,7 @@ import { initMobileGesture } from "./hotkey";
 import { moduleUpdate } from "./process/modules";
 import type { AccountStorage } from "./storage/accountStorage";
 import { makeColdData, migratePluginStorage } from "./process/coldstorage.svelte";
+import { systemPermissions } from "./permission";
 import { getRemoteSaveCleanupAction, getRemoteSavePayloadName } from "./storage/remoteSaveCleanup";
 import {
     forageStorage,
@@ -226,7 +227,7 @@ export async function loadData() {
                 //@ts-expect-error navigator.standalone is iOS Safari non-standard property, not in Navigator interface
                 const isInStandaloneMode = (window.matchMedia('(display-mode: standalone)').matches) || (window.navigator.standalone) || document.referrer.includes('android-app://');
                 if (isInStandaloneMode) {
-                    await navigator.storage.persist()
+                    await systemPermissions.request('persistentStorage')
                 }
             } catch (error) {
 

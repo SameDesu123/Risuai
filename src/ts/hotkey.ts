@@ -7,10 +7,15 @@ import { updateTextThemeAndCSS } from "./gui/colorscheme"
 import { defaultHotkeys } from "./defaulthotkeys"
 import { doingChat, previewBody, sendChat } from "./process/index.svelte"
 import { RISU_SIDEBAR_DRAG_TYPE } from "./dragTypes"
+import { isPermissionPromptOpen } from "./permission/prompt"
 import { hasAnyHotkeyModifier, hotkeyModifiersMatch, isPrimaryHotkeyModifierPressed, type HotkeyModifierOptions } from "./hotkeyModifiers"
 
 export function initHotkey(){
     document.addEventListener('keydown', async (ev) => {
+        // Hotkeys would act on the page behind the prompt, and canceling Escape would keep it from closing
+        if(isPermissionPromptOpen()){
+            return
+        }
         const database = getDatabase()
         const hotkeyModifierOptions: HotkeyModifierOptions = {
             useLegacyMacOSCtrlHotkeys: database?.useLegacyMacOSCtrlHotkeys ?? false
@@ -270,7 +275,7 @@ export function initHotkey(){
                 return
             }
             touchs = 0
-            if(doingAlert()){
+            if(doingAlert() || isPermissionPromptOpen()){
                 return
             }
             quickMenu()

@@ -14,6 +14,7 @@
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import { hotReloadPluginFiles } from "src/ts/plugins/apiV3/developMode";
     import PluginOrderModal from "src/lib/Others/PluginOrderModal.svelte";
+    import PluginPermissionList from "./PluginPermissionList.svelte";
 
     // Keyed by plugin name so the open panels stay with their plugins when the order changes.
     let showParams: string[] = $state([])
@@ -241,6 +242,9 @@
                     {/if}
                 {/each}
             </div>
+        {/if}
+        {#if plugin.version === '3.0' && showParams.includes(plugin.name)}
+            <PluginPermissionList {plugin} />
         {/if}
     {/each}
 </div>

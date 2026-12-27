@@ -1230,7 +1230,30 @@ if (granted) {
 }
 ```
 
-**Available permissions:** `'fetchLogs'`, `'db'`, `'dbWrite'`, `'mainDom'`, `'replacer'`, `'inlay'`
+| Permission | Needed for | Asked again |
+|------------|------------|-------------|
+| `'db'` | Reading the database | After 3 days |
+| `'dbWrite'` | Modifying the database | After 3 days |
+| `'provider'` | Answering requests as an AI model provider | After 3 days |
+| `'replacer'` | Replacers, chat listeners and body intercepters | After 3 days |
+| `'embedding'` | Embedding and similarity search | After 3 days |
+| `'inlay'` | Reading and creating inlays | After 3 days |
+| `'fetchLogs'` | `getFetchLogs` | Never |
+| `'mainDom'` | `getRootDocument` | Never |
+| `'sendChat'` | `sendChat` | Never |
+
+Every permission is also asked again when the plugin script changes. If the user declines, requests return `false` until Risuai restarts. The user can revoke a permission at any time in the plugin settings.
+
+Use `queryPluginPermission` to check a permission without prompting:
+
+```javascript
+const status = await Risuai.queryPluginPermission('db');
+// 'notDetermined': requesting it will ask the user
+// 'granted' or 'denied': requesting it returns the answer without asking
+// 'restricted': there is no such permission
+```
+
+Ask when the user starts something that needs the permission, not when the plugin loads.
 
 `'dbWrite'` is requested automatically by `setDatabase`, `setDatabaseLite`, `patchDatabase`, `setCharacter`, `setCharacterToIndex` and `setChatToIndex`. If the user declines, the write is skipped.
 

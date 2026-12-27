@@ -12,8 +12,9 @@ import { ModuleHandler } from '../modules'
 vi.mock(import('katex'), () => ({}))
 vi.mock(import('src/ts/lite'), () => ({}))
 
-vi.mock(import('src/ts/alert'), () => ({
-  alertConfirm: vi.fn(),
+vi.mock(import('src/ts/permission/prompt'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  promptForPermission: vi.fn(),
 }))
 
 vi.mock(import('src/ts/stores.svelte'), () => {

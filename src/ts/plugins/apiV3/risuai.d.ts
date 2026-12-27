@@ -271,6 +271,11 @@ type ScriptMode = 'display' | 'output' | 'input' | 'process';
 type ReplacerType = 'beforeRequest' | 'afterRequest';
 
 /**
+ * Permission the user has to grant to a plugin
+ */
+type PluginPermission = 'db' | 'dbWrite' | 'provider' | 'replacer' | 'embedding' | 'inlay' | 'fetchLogs' | 'mainDom' | 'sendChat';
+
+/**
  * Argument passed to chat lifecycle listeners
  */
 type ChatOutputListenerArg = {
@@ -2258,11 +2263,20 @@ interface RisuaiPluginAPI {
     }>
 
     /**
-     * Requests permission for a specific action
-     * @param permission - Permission string (e.g. 'fetchLogs'|'db'|'dbWrite'|'mainDom')
+     * Requests permission for a specific action.
+     * Asks the user only if they have not answered yet or their last answer has expired.
+     * @param permission - Name of the permission
      * @returns True if permission granted, false otherwise
      */
-    requestPluginPermission(permission: string): Promise<boolean>;
+    requestPluginPermission(permission: PluginPermission): Promise<boolean>;
+
+    /**
+     * Checks the status of a permission without asking the user
+     * @param permission - Name of the permission
+     * @returns 'granted' or 'denied' if already answered, 'notDetermined' if a request would ask
+     * the user, 'restricted' if the permission does not exist
+     */
+    queryPluginPermission(permission: PluginPermission): Promise<'notDetermined' | 'granted' | 'denied' | 'restricted'>;
 
     /**
      * Unwraps a SafeClassArray into a standard array
