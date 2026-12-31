@@ -1,4 +1,9 @@
-export type PluginPermission = 'fetchLogs' | 'db' | 'dbWrite' | 'mainDom' | 'replacer' | 'provider' | 'sendChat' | 'embedding' | 'inlay'
+import { SvelteMap } from 'svelte/reactivity'
+
+export const pluginPermissions = [
+    'db', 'dbWrite', 'mainDom', 'fetchLogs', 'replacer', 'provider', 'sendChat', 'embedding', 'inlay',
+] as const
+export type PluginPermission = typeof pluginPermissions[number]
 
 type PluginScriptHasher = (data: Uint8Array) => Promise<string>
 
@@ -28,7 +33,7 @@ export function getPluginPermissionKey(scriptHash: string, permission: PluginPer
 }
 
 export class PluginPermissionSessionCache {
-    private decisions = new Map<string, boolean>()
+    private decisions = new SvelteMap<string, boolean>()
 
     get(scriptHash: string, permission: PluginPermission): boolean | undefined {
         return this.decisions.get(getPluginPermissionKey(scriptHash, permission))

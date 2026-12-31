@@ -1,6 +1,7 @@
 import { allowedDbKeys, customProviderStore, getV2PluginAPIs, handlePluginInstallViaPlugin, pluginV2, type PluginV2ProviderArgument, type PluginV2ProviderOptions, type PluginV2ProviderResult, type RisuPlugin } from "../plugins.svelte";
 import { SandboxHost } from "./factory";
-import { createPluginScriptHashGetter, getPluginPermissionKey, PluginPermissionSessionCache, runWithPluginPermission, type PluginPermission } from "./pluginPermissionCache";
+import { createPluginScriptHashGetter, getPluginPermissionKey, runWithPluginPermission, type PluginPermission } from "./pluginPermissionCache";
+import { permissionForage, permissionSessionCache } from "./pluginPermissionStore";
 import { applyDatabasePatch, assertDbFieldFilter, dropFieldFilteredKeys, FIELD_FILTERED_KEYS_TAG, patchReadsDatabase, projectDbValue, type DbFieldFilter, type DbPath } from "./databaseFieldAccess";
 import { getDatabase } from "src/ts/storage/database.svelte";
 import { SafeLocalPluginStorage, tagWhitelist } from "../pluginSafeClass";
@@ -20,7 +21,6 @@ import { PLUGIN_STORAGE_INDEX_KEY, PLUGIN_STORAGE_LEGACY_MAP_KEY } from "src/ts/
 import { getInlayAsset } from "src/ts/process/files/inlays";
 import { getLLMCache, searchLLMCache } from "src/ts/translator/translator";
 import { hasher, risuChatParser, type CbsConditions } from "src/ts/parser/parser.svelte";
-import localforage from "localforage";
 import { LLMFlags, LLMFormat, LLMProvider, LLMTokenizer, type LLMModel } from "src/ts/model/types";
 import { sendChat as processSendChat, doingChat } from "src/ts/process/index.svelte";
 import { processScriptFull } from "src/ts/process/scripts";
@@ -646,12 +646,6 @@ const unloadV3Plugin = async (pluginName: string) => {
         console.error(`Error terminating plugin ${pluginName}:`, error);
     }
 }
-
-const permissionSessionCache = new PluginPermissionSessionCache();
-const permissionForage = localforage.createInstance({
-    name: 'plugin_permissions',
-    storeName: 'plugin_permissions'
-});
 
 type PluginV3ProviderOptions = PluginV2ProviderOptions & {
     model?: LLMModel
