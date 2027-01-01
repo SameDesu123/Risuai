@@ -653,6 +653,11 @@ export const languageChinese = {
         duration: "允许时长",
         deny: "拒绝",
         allow: "允许",
+        change: "更改…",
+        revoke: "撤销权限",
+        durationHint: "新的授权期限从应用更改时开始。",
+        revokeHint: "这将清除已保存的授权并阻止访问，直到重新加载。重新加载后，插件可以再次请求权限。",
+        saveError: "无法保存更改，请重试。",
         durations: {
             reload: "直到重新加载",
             day: "1 天",

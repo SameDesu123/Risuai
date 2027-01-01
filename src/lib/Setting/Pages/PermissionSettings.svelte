@@ -1,5 +1,5 @@
 <script lang="ts">
-    import PermissionStatus from './PermissionStatus.svelte'
+    import PermissionRow from './PermissionRow.svelte'
     import { ChevronRightIcon } from '@lucide/svelte'
     import { language } from 'src/lang'
     import { hasher } from 'src/ts/parser/parser.svelte'
@@ -34,11 +34,11 @@
     <p role="status" class="text-sm text-textcolor2">{language.loading}</p>
 {:then data}
     {@const groups = data.records.map(({ plugin, hash }) => ({
-        plugin,
+        plugin, hash,
         entries: listPluginPermissions(plugin.name, hash, data.grants),
     })).filter(group => group.entries.length)}
     <div class="flex flex-col gap-2">
-        {#each groups as { plugin, entries } (plugin.name)}
+        {#each groups as { plugin, hash, entries } (hash + ':' + plugin.name)}
             <details class="group rounded-md border border-darkborderc risu-panel">
                 <summary class="flex cursor-pointer items-center gap-2 p-3 rounded-md hover:bg-textcolor/5">
                     <ChevronRightIcon size={18} class="shrink-0 text-textcolor2 group-open:rotate-90" />
@@ -55,10 +55,7 @@
                 </summary>
                 <dl class="px-3">
                     {#each entries as { permission, decision } (permission)}
-                        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-darkborderc py-2 text-sm">
-                            <dt>{labels.names[permission]}</dt>
-                            <dd class="text-xs text-textcolor2"><PermissionStatus {decision} /></dd>
-                        </div>
+                        <PermissionRow {hash} {permission} {decision} />
                     {/each}
                 </dl>
             </details>

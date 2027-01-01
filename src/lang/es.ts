@@ -654,6 +654,11 @@ export const languageSpanish = {
         duration: "Duración del permiso",
         deny: "Denegar",
         allow: "Permitir",
+        change: "Cambiar…",
+        revoke: "Revocar acceso",
+        durationHint: "El nuevo plazo comienza al aplicar el cambio.",
+        revokeHint: "Se elimina el permiso guardado y se bloquea el acceso hasta que se recargue la página. Después, el plugin podrá volver a solicitarlo.",
+        saveError: "No se pudo guardar el cambio. Vuelve a intentarlo.",
         durations: {
             reload: "Hasta que se recargue la página",
             day: "1 día",

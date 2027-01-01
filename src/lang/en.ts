@@ -829,6 +829,11 @@ export const languageEnglish = {
         duration: "Allow for",
         deny: "Deny",
         allow: "Allow",
+        change: "Change…",
+        revoke: "Revoke access",
+        durationHint: "The new duration starts when you apply the change.",
+        revokeHint: "This removes the saved approval and blocks access until reload. The plugin can then ask again.",
+        saveError: "Couldn’t save this change. Please try again.",
         durations: {
             reload: "Until reload",
             day: "1 day",

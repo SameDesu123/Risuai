@@ -804,6 +804,11 @@ export const languageChineseTraditional = {
         duration: "允許期限",
         deny: "拒絕",
         allow: "允許",
+        change: "變更…",
+        revoke: "撤銷權限",
+        durationHint: "新的授權期限從套用變更時開始。",
+        revokeHint: "這會清除已儲存的授權，並在重新載入前封鎖存取。重新載入後，外掛可以再次要求權限。",
+        saveError: "無法儲存變更，請再試一次。",
         durations: {
             reload: "直到重新載入",
             day: "1 天",

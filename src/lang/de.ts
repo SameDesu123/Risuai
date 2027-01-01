@@ -653,6 +653,11 @@ export const languageGerman = {
         duration: "Dauer der Berechtigung",
         deny: "Ablehnen",
         allow: "Erlauben",
+        change: "Ändern…",
+        revoke: "Zugriff entziehen",
+        durationHint: "Die neue Dauer beginnt mit dem Anwenden der Änderung.",
+        revokeHint: "Die gespeicherte Erlaubnis wird gelöscht und der Zugriff bis zum Neuladen gesperrt. Danach kann das Plugin erneut fragen.",
+        saveError: "Die Änderung konnte nicht gespeichert werden. Versuche es erneut.",
         durations: {
             reload: "Bis zum Neuladen",
             day: "1 Tag",
