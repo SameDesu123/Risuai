@@ -635,12 +635,11 @@ export const languageGerman = {
     pluginPermissions: {
         title: "Berechtigungen",
         plugins: "Plugin-Berechtigungen",
-        description: "Hier siehst du die Berechtigungen der auf diesem Gerät installierten Versionen von API-3.0-Plugins. Gespeicherte Berechtigungen müssen eventuell erneut bestätigt werden.",
+        description: "Berechtigungen für API-3.0-Plugins gelten nur auf diesem Gerät. Nach einem Plugin-Update oder nach einiger Zeit wirst du eventuell erneut gefragt.",
         empty: "Für die installierten Plugins sind keine Berechtigungen vermerkt.",
         error: "Plugin-Berechtigungen konnten nicht geladen werden.",
-        allowed: "In dieser Sitzung erlaubt",
-        denied: "In dieser Sitzung abgelehnt",
-        saved: "Zuvor erlaubt",
+        allowed: "Erlaubt",
+        denied: "Für diese Sitzung abgelehnt",
         names: {
             db: "Datenbank lesen",
             dbWrite: "Datenbank ändern",

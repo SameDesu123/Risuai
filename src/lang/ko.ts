@@ -664,12 +664,11 @@ export const languageKorean = {
     pluginPermissions: {
         title: "권한",
         plugins: "플러그인 권한",
-        description: "이 기기에 설치된 API 3.0 플러그인의 현재 버전에 대한 기록입니다. 이전에 허용한 권한도 다시 확인을 요청할 수 있습니다.",
+        description: "API 3.0 플러그인 권한은 이 기기에만 적용됩니다. 플러그인을 업데이트하거나 일정 시간이 지나면 권한을 다시 요청할 수 있습니다.",
         empty: "설치된 플러그인의 권한 기록이 없습니다.",
         error: "플러그인 권한을 불러오지 못했습니다.",
-        allowed: "이번 세션에서 허용",
-        denied: "이번 세션에서 거절",
-        saved: "이전에 허용",
+        allowed: "허용됨",
+        denied: "이번 세션 동안 거절됨",
         names: {
             db: "데이터베이스 읽기",
             dbWrite: "데이터베이스 수정",

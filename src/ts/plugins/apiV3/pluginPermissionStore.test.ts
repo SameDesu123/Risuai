@@ -24,7 +24,7 @@ describe('plugin permission settings', () => {
     it('reads only saved grants for the installed script without caching or changing them', async () => {
         const grants = await readSavedPluginGrants()
         expect(grants).toEqual(new Set(['current_db', 'old_dbWrite']))
-        expect(listPluginPermissions('current', grants)).toEqual([{ permission: 'db', status: 'saved' }])
+        expect(listPluginPermissions('current', grants)).toEqual([{ permission: 'db', status: 'allowed' }])
         expect(listPluginPermissions('unknown', grants)).toEqual([])
         expect(permissionSessionCache.get('current', 'db')).toBeUndefined()
         expect(permissionForage.setItem).not.toHaveBeenCalled()

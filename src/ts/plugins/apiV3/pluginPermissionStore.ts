@@ -23,14 +23,13 @@ export async function readSavedPluginGrants() {
 }
 
 export function listPluginPermissions(scriptHash: string, grants: ReadonlySet<string>) {
-    const entries: { permission: PluginPermission, status: 'allowed' | 'denied' | 'saved' }[] = []
+    const entries: { permission: PluginPermission, status: 'allowed' | 'denied' }[] = []
     for (const permission of pluginPermissions) {
         const decision = permissionSessionCache.get(scriptHash, permission)
-        if (decision !== undefined) {
-            entries.push({ permission, status: decision ? 'allowed' : 'denied' })
-        } else if (grants.has(getPluginPermissionKey(scriptHash, permission))) {
-            // Some API calls require reconfirmation even with a saved grant.
-            entries.push({ permission, status: 'saved' })
+        if (decision === false) {
+            entries.push({ permission, status: 'denied' })
+        } else if (decision || grants.has(getPluginPermissionKey(scriptHash, permission))) {
+            entries.push({ permission, status: 'allowed' })
         }
     }
     return entries

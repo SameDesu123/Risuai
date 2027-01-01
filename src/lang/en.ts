@@ -817,12 +817,11 @@ export const languageEnglish = {
     pluginPermissions: {
         title: "Permissions",
         plugins: "Plugin permissions",
-        description: "These permissions apply to the installed versions of API 3.0 plugins on this device. Some saved permissions may require confirmation again.",
+        description: "Permissions for API 3.0 plugins apply only to this device. You may be asked again after a plugin update or after some time.",
         empty: "No permissions recorded for installed plugins.",
         error: "Couldn’t load plugin permissions.",
-        allowed: "Allowed this session",
-        denied: "Denied this session",
-        saved: "Saved approval",
+        allowed: "Allowed",
+        denied: "Denied for this session",
         names: {
             db: "Read the database",
             dbWrite: "Modify the database",

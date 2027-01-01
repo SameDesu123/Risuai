@@ -635,12 +635,11 @@ export const languageVietnamese = {
     pluginPermissions: {
         title: "Quyền",
         plugins: "Quyền của plugin",
-        description: "Các quyền này áp dụng cho phiên bản plugin API 3.0 đang cài trên thiết bị này. Một số quyền đã lưu có thể cần được xác nhận lại.",
+        description: "Quyền của plugin API 3.0 chỉ áp dụng trên thiết bị này. Plugin có thể yêu cầu cấp quyền lại sau khi cập nhật hoặc sau một thời gian.",
         empty: "Chưa có bản ghi quyền cho các plugin đã cài.",
         error: "Không thể tải quyền của plugin.",
-        allowed: "Đã cho phép trong phiên này",
+        allowed: "Đã cho phép",
         denied: "Đã từ chối trong phiên này",
-        saved: "Đã cho phép trước đây",
         names: {
             db: "Đọc cơ sở dữ liệu",
             dbWrite: "Sửa cơ sở dữ liệu",

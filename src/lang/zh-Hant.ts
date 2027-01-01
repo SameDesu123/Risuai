@@ -790,12 +790,11 @@ export const languageChineseTraditional = {
     pluginPermissions: {
         title: "權限",
         plugins: "外掛權限",
-        description: "僅顯示此裝置上已安裝的 API 3.0 外掛目前版本的權限。部分已儲存的授權可能需要重新確認。",
+        description: "API 3.0 外掛的權限僅在此裝置上生效。外掛更新後或一段時間後，外掛可能會再次要求授權。",
         empty: "已安裝的外掛沒有權限紀錄。",
         error: "無法載入外掛權限。",
-        allowed: "本次工作階段已允許",
+        allowed: "已允許",
         denied: "本次工作階段已拒絕",
-        saved: "先前已允許",
         names: {
             db: "讀取資料庫",
             dbWrite: "修改資料庫",

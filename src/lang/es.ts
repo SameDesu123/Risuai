@@ -635,12 +635,11 @@ export const languageSpanish = {
     pluginPermissions: {
         title: "Permisos",
         plugins: "Permisos de plugins",
-        description: "Se muestran los permisos de las versiones de los plugins de la API 3.0 instaladas en este dispositivo. Algunos permisos guardados pueden requerir otra confirmación.",
+        description: "Los permisos de los plugins de la API 3.0 solo se aplican a este dispositivo. Es posible que se te vuelvan a pedir tras actualizar un plugin o al cabo de un tiempo.",
         empty: "No hay permisos registrados para los plugins instalados.",
         error: "No se pudieron cargar los permisos de los plugins.",
-        allowed: "Permitido en esta sesión",
-        denied: "Denegado en esta sesión",
-        saved: "Permitido anteriormente",
+        allowed: "Permitido",
+        denied: "Denegado durante esta sesión",
         names: {
             db: "Leer la base de datos",
             dbWrite: "Modificar la base de datos",

@@ -51,7 +51,7 @@ describe('permission settings', () => {
             visit(true, 'current_db')
         })
         page = mount(PermissionSettings, { target })
-        await vi.waitFor(() => expect(target.textContent).toContain(labels.saved))
+        await vi.waitFor(() => expect(target.querySelector('dd')?.textContent).toBe(labels.allowed))
         const details = target.querySelector('details')!
         details.open = true
         expect(details.textContent).toContain('Example Plugin')
@@ -63,9 +63,10 @@ describe('permission settings', () => {
         permissionSessionCache.set('current', 'mainDom', true)
         await tick()
         expect(target.querySelector('details')?.open).toBe(true)
-        expect(details.textContent).toContain(labels.denied)
-        expect(details.textContent).toContain(labels.allowed)
-        expect(details.textContent).not.toContain(labels.saved)
+        expect(Array.from(details.querySelectorAll('dd'), row => row.textContent)).toEqual([
+            labels.denied,
+            labels.allowed,
+        ])
         expect(iterate).toHaveBeenCalledOnce()
         expect(hasher).toHaveBeenCalledOnce()
     })

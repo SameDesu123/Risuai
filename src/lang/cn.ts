@@ -635,12 +635,11 @@ export const languageChinese = {
     pluginPermissions: {
         title: "权限",
         plugins: "插件权限",
-        description: "仅显示此设备上已安装的 API 3.0 插件当前版本的权限。部分已保存的授权可能需要重新确认。",
+        description: "API 3.0 插件的权限仅在此设备上生效。插件更新后或一段时间后，插件可能会再次请求授权。",
         empty: "已安装的插件没有权限记录。",
         error: "无法加载插件权限。",
-        allowed: "本次会话已允许",
-        denied: "本次会话已拒绝",
-        saved: "之前已允许",
+        allowed: "已允许",
+        denied: "本次会话中已拒绝",
         names: {
             db: "读取数据库",
             dbWrite: "修改数据库",
