@@ -2258,7 +2258,7 @@ interface RisuaiPluginAPI {
     }>
 
     /**
-     * Requests permission for a specific action
+     * Requests permission for a specific action. The user chooses how long to allow it.
      * @param permission - Permission string (e.g. 'fetchLogs'|'db'|'dbWrite'|'mainDom')
      * @returns True if permission granted, false otherwise
      */
@@ -2346,7 +2346,7 @@ interface RisuaiPluginAPI {
      *
      * Uses the user's embedding model setting, like Lua `similarity`.
      *
-     * Requires the `embedding` permission (reconfirmed every 3 days).
+     * Requires the `embedding` permission.
      *
      * @param query - The query string to search for
      * @param documents - Array of document strings to index and search against (duplicates are indexed once)
@@ -2371,7 +2371,7 @@ interface RisuaiPluginAPI {
      *
      * Uses the user's embedding model setting at the time it is created.
      *
-     * Requires the `embedding` permission (reconfirmed every 3 days).
+     * Requires the `embedding` permission.
      *
      * @returns An {@link EmbeddingIndex} instance, or null if permission denied
      *

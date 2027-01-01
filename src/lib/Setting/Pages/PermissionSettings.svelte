@@ -1,4 +1,5 @@
 <script lang="ts">
+    import PermissionStatus from './PermissionStatus.svelte'
     import { ChevronRightIcon } from '@lucide/svelte'
     import { language } from 'src/lang'
     import { hasher } from 'src/ts/parser/parser.svelte'
@@ -18,7 +19,7 @@
         for (const { plugin, getHash } of installed) {
             records.push({ plugin, hash: await getHash() })
         }
-        const grants = records.length ? await readSavedPluginGrants() : new Set<string>()
+        const grants = records.length ? await readSavedPluginGrants() : new Map<string, unknown>()
         return { records, grants }
     }
 
@@ -34,7 +35,7 @@
 {:then data}
     {@const groups = data.records.map(({ plugin, hash }) => ({
         plugin,
-        entries: listPluginPermissions(hash, data.grants),
+        entries: listPluginPermissions(plugin.name, hash, data.grants),
     })).filter(group => group.entries.length)}
     <div class="flex flex-col gap-2">
         {#each groups as { plugin, entries } (plugin.name)}
@@ -53,10 +54,10 @@
                     <span class="rounded-full bg-textcolor/10 px-2 py-0.5 text-xs">{entries.length}</span>
                 </summary>
                 <dl class="px-3">
-                    {#each entries as { permission, status } (permission)}
+                    {#each entries as { permission, decision } (permission)}
                         <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-darkborderc py-2 text-sm">
                             <dt>{labels.names[permission]}</dt>
-                            <dd class="text-xs text-textcolor2">{labels[status]}</dd>
+                            <dd class="text-xs text-textcolor2"><PermissionStatus {decision} /></dd>
                         </div>
                     {/each}
                 </dl>

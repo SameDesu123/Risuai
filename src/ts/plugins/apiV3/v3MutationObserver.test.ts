@@ -79,13 +79,9 @@ vi.mock('src/ts/stores.svelte', async () => {
     }
 })
 
-vi.mock('src/ts/alert', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('src/ts/alert')>()
-    return {
-        ...actual,
-        alertConfirm: vi.fn(async () => true),
-    }
-})
+vi.mock('./pluginPermissionPrompt', () => ({
+    askPluginPermission: vi.fn(async () => 'reload'),
+}))
 
 import { executePluginV3, getV3PluginInstance } from './v3.svelte'
 

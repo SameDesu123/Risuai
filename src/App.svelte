@@ -3,6 +3,8 @@
     import Sidebar from './lib/SideBars/Sidebar.svelte';
     import { DBState } from './ts/stores.svelte';
     import ChatScreen from './lib/ChatScreens/ChatScreen.svelte';
+    import PluginPermissionPrompt from './lib/Others/PluginPermissionPrompt.svelte';
+    import { pluginPermissionPrompt } from './ts/plugins/apiV3/pluginPermissionPrompt';
     import AlertComp from './lib/Others/AlertComp.svelte';
     import RealmPopUp from './lib/UI/Realm/RealmPopUp.svelte';
     import GridChars from './lib/Others/GridCatalog.svelte';
@@ -266,6 +268,11 @@
     {#if $alertStore.type !== 'none'}
         <AlertComp />
     {/if}
+    {#key $pluginPermissionPrompt}
+        {#if $pluginPermissionPrompt}
+            <PluginPermissionPrompt message={$pluginPermissionPrompt.message} answer={$pluginPermissionPrompt.answer} />
+        {/if}
+    {/key}
     {#if $showRealmInfoStore}
         <RealmPopUp bind:openedData={$showRealmInfoStore} />
     {/if}

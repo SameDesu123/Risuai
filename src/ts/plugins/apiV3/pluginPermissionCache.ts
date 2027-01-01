@@ -1,3 +1,4 @@
+import type { PluginPermissionDecision } from './pluginPermissionDuration'
 import { SvelteMap } from 'svelte/reactivity'
 
 export const pluginPermissions = [
@@ -33,13 +34,13 @@ export function getPluginPermissionKey(scriptHash: string, permission: PluginPer
 }
 
 export class PluginPermissionSessionCache {
-    private decisions = new SvelteMap<string, boolean>()
+    private decisions = new SvelteMap<string, PluginPermissionDecision>()
 
-    get(scriptHash: string, permission: PluginPermission): boolean | undefined {
+    get(scriptHash: string, permission: PluginPermission): PluginPermissionDecision | undefined {
         return this.decisions.get(getPluginPermissionKey(scriptHash, permission))
     }
 
-    set(scriptHash: string, permission: PluginPermission, granted: boolean): void {
-        this.decisions.set(getPluginPermissionKey(scriptHash, permission), granted)
+    set(scriptHash: string, permission: PluginPermission, decision: PluginPermissionDecision): void {
+        this.decisions.set(getPluginPermissionKey(scriptHash, permission), decision)
     }
 }

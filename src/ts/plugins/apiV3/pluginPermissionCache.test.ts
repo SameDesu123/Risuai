@@ -60,9 +60,9 @@ describe('PluginPermissionSessionCache', () => {
     it('keeps permission decisions isolated by permission', () => {
         const cache = new PluginPermissionSessionCache()
 
-        cache.set('script-hash', 'fetchLogs', true)
+        cache.set('script-hash', 'fetchLogs', 'always')
 
-        expect(cache.get('script-hash', 'fetchLogs')).toBe(true)
+        expect(cache.get('script-hash', 'fetchLogs')).toBe('always')
         expect(cache.get('script-hash', 'db')).toBeUndefined()
     })
 
@@ -78,9 +78,9 @@ describe('PluginPermissionSessionCache', () => {
     it('invalidates session decisions when the plugin script changes', () => {
         const cache = new PluginPermissionSessionCache()
 
-        cache.set('old-script-hash', 'db', true)
+        cache.set('old-script-hash', 'db', 'always')
 
-        expect(cache.get('old-script-hash', 'db')).toBe(true)
+        expect(cache.get('old-script-hash', 'db')).toBe('always')
         expect(cache.get('new-script-hash', 'db')).toBeUndefined()
     })
 

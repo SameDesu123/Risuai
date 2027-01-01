@@ -48,7 +48,7 @@ describe('permission settings', () => {
         plugins.push({ name: 'Example', displayName: 'Example Plugin', version: '3.0', script: 'current' })
         iterate.mockImplementationOnce(async visit => {
             visit(true, 'previous_dbWrite')
-            visit(true, 'current_db')
+            visit('always', 'v2:current_db')
         })
         page = mount(PermissionSettings, { target })
         await vi.waitFor(() => expect(target.querySelector('dd')?.textContent).toBe(labels.allowed))
@@ -60,15 +60,27 @@ describe('permission settings', () => {
         expect(details.textContent).not.toContain(labels.names.dbWrite)
 
         permissionSessionCache.set('current', 'db', false)
-        permissionSessionCache.set('current', 'mainDom', true)
+        permissionSessionCache.set('current', 'mainDom', 'reload')
         await tick()
         expect(target.querySelector('details')?.open).toBe(true)
         expect(Array.from(details.querySelectorAll('dd'), row => row.textContent)).toEqual([
             labels.denied,
-            labels.allowed,
+            labels.untilReload,
         ])
         expect(iterate).toHaveBeenCalledOnce()
         expect(hasher).toHaveBeenCalledOnce()
+    })
+
+    it('shows the deadline and updates when a timed permission expires while settings are open', async () => {
+        plugins.push({ name: 'Timer', version: '3.0', script: 'timed' })
+        const deadline = Date.now() + 500
+        iterate.mockImplementationOnce(async visit => visit(deadline, 'v2:timed_db'))
+        page = mount(PermissionSettings, { target })
+        await vi.waitFor(() => expect(target.querySelector('dd')?.textContent).toBe(
+            labels.until.replace('{}', new Date(deadline).toLocaleString()),
+        ))
+        await vi.waitFor(() => expect(target.querySelector('dd')?.textContent).toBe(labels.expired))
+        expect(iterate).toHaveBeenCalledOnce()
     })
 
     it('distinguishes a storage failure from an empty list', async () => {

@@ -1,7 +1,8 @@
 import { allowedDbKeys, customProviderStore, getV2PluginAPIs, handlePluginInstallViaPlugin, pluginV2, type PluginV2ProviderArgument, type PluginV2ProviderOptions, type PluginV2ProviderResult, type RisuPlugin } from "../plugins.svelte";
 import { SandboxHost } from "./factory";
-import { createPluginScriptHashGetter, getPluginPermissionKey, runWithPluginPermission, type PluginPermission } from "./pluginPermissionCache";
-import { permissionForage, permissionSessionCache } from "./pluginPermissionStore";
+import { createPluginScriptHashGetter, runWithPluginPermission, type PluginPermission } from "./pluginPermissionCache";
+import { requestPluginPermission } from "./pluginPermissionStore";
+import { askPluginPermission } from "./pluginPermissionPrompt";
 import { applyDatabasePatch, assertDbFieldFilter, dropFieldFilteredKeys, FIELD_FILTERED_KEYS_TAG, patchReadsDatabase, projectDbValue, type DbFieldFilter, type DbPath } from "./databaseFieldAccess";
 import { getDatabase } from "src/ts/storage/database.svelte";
 import { SafeLocalPluginStorage, tagWhitelist } from "../pluginSafeClass";
@@ -666,50 +667,6 @@ const permissionConsentTexts: Record<PluginPermission, () => string> = {
     inlay: () => language.inlayPermissionConsent,
 }
 
-const getPluginPermission = async (pluginName: string, scriptHash: string, permissionDesc: PluginPermission, reconfirm: boolean|'periodically' = false) => {
-    const cachedPermission = permissionSessionCache.get(scriptHash, permissionDesc)
-    if(cachedPermission !== undefined){
-        return cachedPermission;
-    }
-
-    const permissionKey = getPluginPermissionKey(scriptHash, permissionDesc)
-
-    let requiresReconfirm = false;
-
-    if(reconfirm === 'periodically'){
-        const lastGrantTime:number = await permissionForage.getItem(pluginName + '_' + permissionDesc + '_lastGrantTime');
-        const now = Date.now();
-        if(!lastGrantTime || now - lastGrantTime > 3 * 24 * 60 * 60 * 1000){ //3 days
-            requiresReconfirm = true;
-        }
-    }
-    else if(reconfirm === true){
-        requiresReconfirm = true;
-    }
-
-    if(!requiresReconfirm && await permissionForage.getItem(permissionKey)){
-        permissionSessionCache.set(scriptHash, permissionDesc, true)
-        return true;
-    }   
-    
-
-    if(!Object.hasOwn(permissionConsentTexts, permissionDesc)){
-        return false;
-    }
-    const consentText = permissionConsentTexts[permissionDesc]
-    const conf = await alertConfirm(consentText().replace("{}", pluginName))
-    if(conf && permissionKey){
-        permissionSessionCache.set(scriptHash, permissionDesc, true)
-        await permissionForage.setItem(permissionKey, true);
-        if(reconfirm === 'periodically'){
-            await permissionForage.setItem(pluginName + '_' + permissionDesc + '_lastGrantTime', Date.now());
-        }
-        return true;
-    }
-    permissionSessionCache.set(scriptHash, permissionDesc, false)
-    return false;
-}
-
 const urlBlacklist = [
     'risuai.xyz',
     'risuai.net',
@@ -752,8 +709,10 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
 
     const oldApis = getV2PluginAPIs();
     const getPluginScriptHash = createPluginScriptHashGetter(plugin.script, hasher)
-    const getPermission = async (permissionDesc: PluginPermission, reconfirm: boolean|'periodically' = false) => {
-        return getPluginPermission(plugin.name, await getPluginScriptHash(), permissionDesc, reconfirm)
+    const getPermission = async (permission: PluginPermission) => {
+        return requestPluginPermission(plugin.name, await getPluginScriptHash(), permission, () =>
+            askPluginPermission(permissionConsentTexts[permission]().replace("{}", () => plugin.name))
+        )
     }
     const withoutFieldFilteredKeys = (newDb: any, apiName: string) => {
         const { db, dropped } = dropFieldFilteredKeys(newDb)
@@ -764,7 +723,7 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
     }
     const withDbWrite = <A extends any[]>(write: (...args: A) => unknown) => {
         return (...args: A) => runWithPluginPermission(
-            () => getPermission('dbWrite', 'periodically'),
+            () => getPermission('dbWrite'),
             async () => { await write(...args) },
             undefined
         )
@@ -805,7 +764,7 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             provs.push(name)
             pluginV2.providers.set(name, (arg, abortSignal) => {
                 return runWithPluginPermission(
-                    () => getPermission('provider', 'periodically'),
+                    () => getPermission('provider'),
                     async () => {
                         //mode is overridden to v3, due to vulnerabilities using mode.
                         //Alternative to mode will be added in future
@@ -851,7 +810,7 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
         removeRisuScriptHandler: oldApis.removeRisuScriptHandler,
         addRisuReplacer: async (name:string,func:Function) => {
             //permission check for replacer
-            const conf = await getPermission('replacer', 'periodically');
+            const conf = await getPermission('replacer');
             if(!conf){
                 return;
             }
@@ -861,7 +820,7 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
         removeRisuReplacer: oldApis.removeRisuReplacer,
         addRisuChatListener: async (mode:'output', func:Function) => {
             //permission check, lets use same as replacer
-            const conf = await getPermission('replacer', 'periodically');
+            const conf = await getPermission('replacer');
             if(!conf){
                 return;
             }
@@ -887,7 +846,7 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
         loadPlugins: oldApis.loadPlugins,
         readImage: oldApis.readImage,
         readInlay: async (id: string) => {
-            const conf = await getPermission('inlay', 'periodically');
+            const conf = await getPermission('inlay');
             if(!conf){
                 return null;
             }
@@ -898,7 +857,7 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
         getDatabase: async (includeOnly:string[]|'all' = 'all', options?: DbFieldFilter) => {
             // a malformed filter throws before the permission prompt, so the plugin author sees it
             assertDbFieldFilter(options, allowedDbKeys);
-            const conf = await getPermission('db', 'periodically');
+            const conf = await getPermission('db');
             if(!conf){
                 return null;
             }
@@ -921,11 +880,11 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             return liteDB;
         },
         patchDatabase: async (operations: any) => {
-            if(patchReadsDatabase(operations) && !(await getPermission('db', 'periodically'))){
+            if(patchReadsDatabase(operations) && !(await getPermission('db'))){
                 return false;
             }
             return runWithPluginPermission(
-                () => getPermission('dbWrite', 'periodically'),
+                () => getPermission('dbWrite'),
                 async () => {
                     DBState.db.pluginCustomStorage ??= {};
                     const { characterIds } = applyDatabasePatch(DBState.db, operations, {
@@ -1031,7 +990,7 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             if(typeof data !== 'string' && !(data instanceof Uint8Array)){
                 throw new Error('data must be a Uint8Array or an image data URI string')
             }
-            const conf = await getPermission('inlay', 'periodically');
+            const conf = await getPermission('inlay');
             if(!conf){
                 return null;
             }
@@ -1431,7 +1390,7 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
         },
         checkCharOrder: checkCharOrder,
         requestPluginPermission: (permission:string) => {
-            return getPermission(permission as any);
+            return getPermission(permission as PluginPermission);
         },
         //Internal use APIs
         _getOldKeys: () => {
@@ -1603,7 +1562,7 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             }
         },
         similaritySearchScored: async (query: string, documents: string[]) => {
-            const conf = await getPermission('embedding', 'periodically');
+            const conf = await getPermission('embedding');
             if(!conf){
                 return [];
             }
@@ -1618,12 +1577,12 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             return await processer.similaritySearchScored(query);
         },
         createEmbeddingIndex: async () => {
-            const conf = await getPermission('embedding', 'periodically');
+            const conf = await getPermission('embedding');
             if(!conf){
                 return null;
             }
             const processer = new HypaProcesser();
-            return new EmbeddingIndex(processer, () => getPermission('embedding', 'periodically'));
+            return new EmbeddingIndex(processer, () => getPermission('embedding'));
         },
         saveSecretHeader: async (key: string, value: string|string[]) => {
             //TODO: Implement server-side secret storage with write-only access for plugins, to enhance security when handling sensitive information like API keys.

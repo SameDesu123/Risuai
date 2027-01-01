@@ -6,11 +6,13 @@ import { language } from "src/lang"
 import { updateTextThemeAndCSS } from "./gui/colorscheme"
 import { defaultHotkeys } from "./defaulthotkeys"
 import { doingChat, previewBody, sendChat } from "./process/index.svelte"
+import { pluginPermissionPrompt } from "./plugins/apiV3/pluginPermissionPrompt"
 import { RISU_SIDEBAR_DRAG_TYPE } from "./dragTypes"
 import { hasAnyHotkeyModifier, hotkeyModifiersMatch, isPrimaryHotkeyModifierPressed, type HotkeyModifierOptions } from "./hotkeyModifiers"
 
 export function initHotkey(){
     document.addEventListener('keydown', async (ev) => {
+        if (get(pluginPermissionPrompt)) return
         const database = getDatabase()
         const hotkeyModifierOptions: HotkeyModifierOptions = {
             useLegacyMacOSCtrlHotkeys: database?.useLegacyMacOSCtrlHotkeys ?? false
@@ -270,7 +272,7 @@ export function initHotkey(){
                 return
             }
             touchs = 0
-            if(doingAlert()){
+            if(doingAlert() || get(pluginPermissionPrompt)){
                 return
             }
             quickMenu()
