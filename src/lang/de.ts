@@ -654,6 +654,7 @@ export const languageGerman = {
         deny: "Ablehnen",
         allow: "Erlauben",
         change: "Ändern…",
+        revokeAction: "Entziehen",
         revoke: "Zugriff entziehen",
         durationHint: "Die neue Dauer beginnt mit dem Anwenden der Änderung.",
         revokeHint: "Die gespeicherte Erlaubnis wird gelöscht und der Zugriff bis zum Neuladen gesperrt. Danach kann das Plugin erneut fragen.",

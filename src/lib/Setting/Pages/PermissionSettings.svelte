@@ -53,7 +53,7 @@
                     {/if}
                     <span class="rounded-full bg-textcolor/10 px-2 py-0.5 text-xs">{entries.length}</span>
                 </summary>
-                <dl class="px-3">
+                <dl class="@container px-3">
                     {#each entries as { permission, decision } (permission)}
                         <PermissionRow {hash} {permission} {decision} />
                     {/each}

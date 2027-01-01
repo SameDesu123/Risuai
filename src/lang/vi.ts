@@ -655,6 +655,7 @@ export const languageVietnamese = {
         deny: "Từ chối",
         allow: "Cho phép",
         change: "Thay đổi…",
+        revokeAction: "Thu hồi",
         revoke: "Thu hồi quyền",
         durationHint: "Thời hạn mới bắt đầu khi bạn áp dụng thay đổi.",
         revokeHint: "Quyền đã lưu sẽ bị xóa và quyền truy cập bị chặn cho đến khi tải lại trang. Sau đó, plugin có thể yêu cầu cấp quyền lại.",

@@ -684,6 +684,7 @@ export const languageKorean = {
         deny: "거절",
         allow: "허용",
         change: "변경…",
+        revokeAction: "철회",
         revoke: "권한 철회",
         durationHint: "새 허용 기간은 적용한 시점부터 시작됩니다.",
         revokeHint: "저장된 허용을 지우고 새로고침 전까지 접근을 차단합니다. 새로고침 후에는 플러그인이 다시 권한을 요청할 수 있습니다.",
