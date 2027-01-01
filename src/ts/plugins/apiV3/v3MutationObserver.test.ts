@@ -83,6 +83,8 @@ vi.mock('./pluginPermissionPrompt', () => ({
     askPluginPermission: vi.fn(async () => 'reload'),
 }))
 
+import { hasher } from 'src/ts/parser/parser.svelte'
+import { changePluginPermission } from './pluginPermissionStore'
 import { askPluginPermission } from './pluginPermissionPrompt'
 import { pluginV2 } from '../plugins.svelte'
 import { bodyIntercepterStore } from 'src/ts/stores.svelte'
@@ -325,6 +327,30 @@ describe('V3 permission expiry on existing plugin instances', () => {
         expect(await api.getRootDocument()).toBeNull()
         expect(prompt).toHaveBeenCalledTimes(2)
         observer.disconnect()
+    })
+
+    it('applies settings changes to existing DOM and chat handles without restarting the plugin', async () => {
+        const script = 'settings-changes'
+        const hash = await hasher(new TextEncoder().encode(script))
+        const prompt = vi.mocked(askPluginPermission).mockClear()
+        await executePluginV3({ ...plugin, name: script, script })
+        const api = hostState.apiFactory
+        const root = await api.getRootDocument()
+        const change = vi.fn(() => 'changed')
+        await api.addRisuReplacer('afterRequest', change)
+        const replace = [...pluginV2.replacerafterRequest][0]
+        await changePluginPermission(hash, 'mainDom', 'revoke')
+        expect(() => root.querySelector('body')).toThrow()
+        expect(await api.getRootDocument()).toBeNull()
+        expect(await replace('original', 'model')).toBe('changed')
+        await changePluginPermission(hash, 'replacer', 'revoke')
+        expect(await replace('original', 'model')).toBe('original')
+        await changePluginPermission(hash, 'mainDom', 'day')
+        await changePluginPermission(hash, 'replacer', 'reload')
+        expect(root.querySelector('body')).toBeTruthy()
+        expect(await replace('original', 'model')).toBe('changed')
+        expect(prompt).toHaveBeenCalledTimes(2)
+        api.removeRisuReplacer('afterRequest', change)
     })
 
     it('rechecks chat hooks after expiry and preserves the original content when denied', async () => {

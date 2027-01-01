@@ -40,6 +40,39 @@ async function readGrant(name: string, key: string, permission: PluginPermission
 
 const pending = new Map<string, Promise<boolean>>()
 
+function trackDecision(key: string, work: Promise<boolean>) {
+    const result = work.finally(() => {
+        if (pending.get(key) === result) pending.delete(key)
+    })
+    pending.set(key, result)
+    return result
+}
+
+export type PermissionChange = PermissionDuration | 'revoke'
+
+export async function changePluginPermission(scriptHash: string, permission: PluginPermission, change: PermissionChange) {
+    const key = getPluginPermissionKey(scriptHash, permission)
+    const previous = pending.get(key)
+    const decision = change === 'revoke' ? false : grantUntil(change, Date.now())
+
+    async function save() {
+        // Finish any write already in progress before applying the user's edit.
+        if (previous) await previous.catch(() => false)
+        if (decision === false || decision === 'reload') {
+            // Remove the fallback first. The name-based timestamp can belong
+            // to another script and cannot grant access on its own.
+            await permissionForage.removeItem(key)
+            await permissionForage.removeItem(grantKey(key))
+        } else {
+            await permissionForage.setItem(grantKey(key), decision)
+        }
+        permissionSessionCache.set(scriptHash, permission, decision)
+        return decision !== false
+    }
+
+    await trackDecision(key, save())
+}
+
 export function requestPluginPermission(
     name: string,
     scriptHash: string,
@@ -47,20 +80,21 @@ export function requestPluginPermission(
     prompt: () => Promise<PermissionDuration | false>,
 ): Promise<boolean> {
     if (!pluginPermissions.includes(permission)) return Promise.resolve(false)
-    const cached = permissionSessionCache.get(scriptHash, permission)
-    if (cached === false || isActiveGrant(cached)) return Promise.resolve(cached !== false)
-
     const key = getPluginPermissionKey(scriptHash, permission)
     const existing = pending.get(key)
     if (existing) return existing
+    const cached = permissionSessionCache.get(scriptHash, permission)
+    if (cached === false || isActiveGrant(cached)) return Promise.resolve(cached !== false)
 
     async function decide() {
         const saved = await readGrant(name, key, permission)
+        if (pending.get(key) !== result) return false
         if (isActiveGrant(saved)) {
             permissionSessionCache.set(scriptHash, permission, saved)
             return true
         }
         const duration = await prompt()
+        if (pending.get(key) !== result) return false
         const decision = duration === false ? false : grantUntil(duration, Date.now())
         if (decision !== false && decision !== 'reload') {
             await permissionForage.setItem(grantKey(key), decision)
@@ -69,8 +103,7 @@ export function requestPluginPermission(
         return decision !== false
     }
 
-    const result = decide().finally(() => pending.delete(key))
-    pending.set(key, result)
+    const result = trackDecision(key, decide())
     return result
 }
 

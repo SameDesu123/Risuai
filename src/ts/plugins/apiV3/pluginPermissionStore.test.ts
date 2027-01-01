@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+    changePluginPermission,
     listPluginPermissions,
     permissionSessionCache,
     readSavedPluginGrants,
@@ -12,6 +13,7 @@ vi.mock('localforage', () => ({
         createInstance: () => ({
             iterate: async visit => store.forEach(visit),
             getItem: async key => store.get(key),
+            removeItem: async key => store.delete(key),
             setItem: async (key, value) => store.set(key, value),
         }),
     },
@@ -102,5 +104,59 @@ describe('plugin permission grants', () => {
         expect(listPluginPermissions('A', 'current', await readSavedPluginGrants())).toContainEqual({
             permission: 'mainDom', decision: false,
         })
+    })
+})
+
+describe('permission changes in settings', () => {
+    it('replaces the deadline from now, including for previously denied and expired grants', async () => {
+        vi.useFakeTimers()
+        const now = Date.now()
+        const prompt = vi.fn(async () => false as const)
+        permissionSessionCache.set('edit', 'db', false)
+        await changePluginPermission('edit', 'db', 'week')
+        expect(store.get('v2:edit_db')).toBe(now + 7 * day)
+        expect(await requestPluginPermission('A', 'edit', 'db', prompt)).toBe(true)
+        vi.setSystemTime(now + day)
+        await changePluginPermission('edit', 'db', 'day')
+        expect(permissionSessionCache.get('edit', 'db')).toBe(now + 2 * day)
+        vi.setSystemTime(now + 2 * day)
+        expect(await requestPluginPermission('A', 'edit', 'db', prompt)).toBe(false)
+        await changePluginPermission('edit', 'db', 'always')
+        expect(store.get('v2:edit_db')).toBe('always')
+        expect(await requestPluginPermission('A', 'edit', 'db', prompt)).toBe(true)
+        expect(prompt).toHaveBeenCalledOnce()
+    })
+
+    it.each(['revoke', 'reload'] as const)('clears both stored grants for %s without touching other permissions or scripts', async change => {
+        store.set('edit_mainDom', true)
+        store.set('v2:edit_mainDom', 'always')
+        store.set('v2:other_mainDom', 'always')
+        store.set('v2:edit_db', 'always')
+        permissionSessionCache.set('edit', 'mainDom', 'always')
+        const snapshot = await readSavedPluginGrants()
+        const prompt = vi.fn()
+        const save = changePluginPermission('edit', 'mainDom', change)
+        const duringSave = requestPluginPermission('A', 'edit', 'mainDom', prompt)
+        await save
+        expect(await duringSave).toBe(change === 'reload')
+        expect(await requestPluginPermission('A', 'edit', 'mainDom', prompt)).toBe(change === 'reload')
+        expect(prompt).not.toHaveBeenCalled()
+        expect(store).toEqual(new Map([['v2:other_mainDom', 'always'], ['v2:edit_db', 'always']]))
+        expect(listPluginPermissions('A', 'edit', snapshot)).toContainEqual({
+            permission: 'mainDom', decision: change === 'reload' ? 'reload' : false,
+        })
+    })
+
+    it('does not let an outstanding approval restore a revoked permission', async () => {
+        let answer: (choice: 'always') => void
+        const prompt = vi.fn(() => new Promise<'always'>(resolve => { answer = resolve }))
+        const request = requestPluginPermission('A', 'pending', 'provider', prompt)
+        await vi.waitFor(() => expect(prompt).toHaveBeenCalledOnce())
+        const save = changePluginPermission('pending', 'provider', 'revoke')
+        answer('always')
+        await save
+        expect(await request).toBe(false)
+        expect(permissionSessionCache.get('pending', 'provider')).toBe(false)
+        expect(store.size).toBe(0)
     })
 })
