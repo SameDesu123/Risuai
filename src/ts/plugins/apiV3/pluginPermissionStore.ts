@@ -98,6 +98,7 @@ export function requestPluginPermission(
         const decision = duration === false ? false : grantUntil(duration, Date.now())
         if (decision !== false && decision !== 'reload') {
             await permissionForage.setItem(grantKey(key), decision)
+            if (pending.get(key) !== result) return false
         }
         permissionSessionCache.set(scriptHash, permission, decision)
         return decision !== false

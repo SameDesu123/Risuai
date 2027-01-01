@@ -7,14 +7,17 @@ import {
     requestPluginPermission,
 } from './pluginPermissionStore'
 
-const store = vi.hoisted(() => new Map<string, unknown>())
+const { store, setItem } = vi.hoisted(() => {
+    const store = new Map<string, unknown>()
+    return { store, setItem: vi.fn(async (key: string, value: unknown) => { store.set(key, value) }) }
+})
 vi.mock('localforage', () => ({
     default: {
         createInstance: () => ({
             iterate: async visit => store.forEach(visit),
             getItem: async key => store.get(key),
             removeItem: async key => store.delete(key),
-            setItem: async (key, value) => store.set(key, value),
+            setItem,
         }),
     },
 }))
@@ -22,6 +25,7 @@ vi.mock('localforage', () => ({
 const day = 86_400_000
 afterEach(() => {
     store.clear()
+    setItem.mockClear()
     vi.useRealTimers()
 })
 
@@ -145,6 +149,24 @@ describe('permission changes in settings', () => {
         expect(listPluginPermissions('A', 'edit', snapshot)).toContainEqual({
             permission: 'mainDom', decision: change === 'reload' ? 'reload' : false,
         })
+    })
+
+    it('blocks a request if revocation starts while saving the approval', async () => {
+        let finish: () => void
+        setItem.mockImplementationOnce((key, value) => new Promise<void>(resolve => {
+            finish = () => {
+                store.set(key, value)
+                resolve()
+            }
+        }))
+        const request = requestPluginPermission('A', 'writing', 'db', async () => 'always')
+        await vi.waitFor(() => expect(setItem).toHaveBeenCalledOnce())
+        const revoke = changePluginPermission('writing', 'db', 'revoke')
+        finish()
+        expect(await request).toBe(false)
+        await revoke
+        expect(store.size).toBe(0)
+        expect(permissionSessionCache.get('writing', 'db')).toBe(false)
     })
 
     it('does not let an outstanding approval restore a revoked permission', async () => {
