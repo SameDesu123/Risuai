@@ -1,7 +1,8 @@
 import { allowedDbKeys, customProviderStore, getV2PluginAPIs, handlePluginInstallViaPlugin, pluginV2, type PluginV2ProviderArgument, type PluginV2ProviderOptions, type PluginV2ProviderResult, type RisuPlugin } from "../plugins.svelte";
 import { SandboxHost } from "./factory";
 import { createPluginScriptHashGetter, runWithPluginPermission, type PluginPermission } from "./pluginPermissionCache";
-import { requestPluginPermission } from "./pluginPermissionStore";
+import { permissionSessionCache, requestPluginPermission } from "./pluginPermissionStore";
+import { isActiveGrant } from "./pluginPermissionDuration";
 import { askPluginPermission } from "./pluginPermissionPrompt";
 import { applyDatabasePatch, assertDbFieldFilter, dropFieldFilteredKeys, FIELD_FILTERED_KEYS_TAG, patchReadsDatabase, projectDbValue, type DbFieldFilter, type DbPath } from "./databaseFieldAccess";
 import { getDatabase } from "src/ts/storage/database.svelte";
@@ -72,16 +73,28 @@ type TrackedEventListener = {
 };
 const pluginEventListeners: TrackedEventListener[] = [];
 
+// Do not expose the host's permission controls through the plugin DOM API.
+const isPermissionControl = (node: EventTarget) =>
+    node instanceof Element && node.closest('[data-risu-permission-prompt]') !== null
+
 class SafeElement {
-    #element: HTMLElement;
+    #node: HTMLElement;
+
+    // Previously returned document and child handles must respect the same
+    // deadline as getRootDocument, without prompting on background DOM reads.
+    get #element() {
+        if (!this.canAccess()) throw new Error("Plugin mainDom permission expired")
+        return this.#node
+    }
+
     #eventTarget: EventTarget;  // Differs from #element for SafeDocument
     __classType = 'REMOTE_REQUIRED' as const;
 
-    constructor(element: HTMLElement, eventTarget?: EventTarget) {
+    constructor(element: HTMLElement, protected readonly canAccess: () => boolean, eventTarget?: EventTarget) {
         if(element.getAttribute('freezed')){
             throw new Error("This element cannot be accessed by SafeELement")
         }
-        this.#element = element;
+        this.#node = element;
         this.#eventTarget = eventTarget ?? element;
     }
 
@@ -103,7 +116,7 @@ class SafeElement {
 
     public cloneNode(deep: boolean = false): SafeElement {
         const cloned = this.#element.cloneNode(deep);
-        return new SafeElement(cloned as HTMLElement);
+        return new SafeElement(cloned as HTMLElement, this.canAccess);
     }
 
     public prepend(child: SafeElement) {
@@ -179,15 +192,15 @@ class SafeElement {
     public getChildren(): SafeClassArray<SafeElement> {
         const children: SafeElement[] = [];
         this.#element.childNodes.forEach(node => {
-            if(node instanceof HTMLElement) {
-                children.push(new SafeElement(node));
+            if(node instanceof HTMLElement && !isPermissionControl(node)) {
+                children.push(new SafeElement(node, this.canAccess));
             }
         });
         return new SafeClassArray<SafeElement>(children);
     }
     public getParent(): SafeElement | null {
         if(this.#element.parentElement) {
-            return new SafeElement(this.#element.parentElement);
+            return new SafeElement(this.#element.parentElement, this.canAccess);
         }
         return null;
     }
@@ -219,16 +232,16 @@ class SafeElement {
         const nodeList = this.#element.querySelectorAll(selector);
         const elements: SafeElement[] = [];
         nodeList.forEach(node => {
-            if(node instanceof HTMLElement) {
-                elements.push(new SafeElement(node));
+            if(node instanceof HTMLElement && !isPermissionControl(node)) {
+                elements.push(new SafeElement(node, this.canAccess));
             }
         });
         return new SafeClassArray<SafeElement>(elements);
     }
     public querySelector(selector: string): SafeElement | null {
         const element = this.#element.querySelector(selector);
-        if(element instanceof HTMLElement) {
-            return new SafeElement(element);
+        if(element instanceof HTMLElement && !isPermissionControl(element)) {
+            return new SafeElement(element, this.canAccess);
         }
         return null;
     }
@@ -259,6 +272,7 @@ class SafeElement {
     #eventIdMap = new Map<string, TrackedEventListener>()
 
     public async addEventListener(type:string, listener: (event: any) => void, options?: boolean | AddEventListenerOptions):Promise<string> {
+        if (!this.canAccess()) throw new Error("Plugin mainDom permission expired")
         const realOptions = typeof options === 'boolean' ? { capture: options } : options || {};
 
         //allowed with unlimited
@@ -329,7 +343,7 @@ class SafeElement {
 
         if(allowedDocumentEventListeners.includes(type)){
             const modifiedListener = (event: any) => {
-                listener(trimEvent(event))
+                if (this.canAccess() && !isPermissionControl(event.target)) listener(trimEvent(event))
             }
             const tracked: TrackedEventListener = {
                 eventTarget: this.#eventTarget,
@@ -344,12 +358,13 @@ class SafeElement {
         }
         else if(allowedDelayedEventListeners.includes(type)){
             const modifiedListener = (event: any) => {
+                if (!this.canAccess() || isPermissionControl(event.target)) return
                 let delay = 0;
                 try {
                     delay = (crypto.getRandomValues(new Uint32Array(1))[0] / 100) % 100; //0-99 ms              
                 } catch (error) {}
                 setTimeout(() => {
-                    listener(trimEvent(event));
+                    if (this.canAccess()) listener(trimEvent(event));
                 }, delay);
             }
             const tracked: TrackedEventListener = {
@@ -387,9 +402,9 @@ class SafeElement {
 
 class SafeDocument extends SafeElement {
     __classType = 'REMOTE_REQUIRED' as const;
-    constructor(document: Document) {
+    constructor(document: Document, canAccess: () => boolean) {
         // document-level events (including viewport scroll) are bound to the Document
-        super(document.documentElement, document);
+        super(document.documentElement, canAccess, document);
     }
     createElement(tagName: string): SafeElement {
         if(!tagWhitelist.includes(tagName.toLowerCase())) {
@@ -400,7 +415,7 @@ class SafeDocument extends SafeElement {
             console.warn(`<a> can be created but href attribute cannot be set directly for security reasons. Use .createAnchorElement(href: string) to create safe anchor elements.`);
         }
         const element = document.createElement(tagName);
-        return new SafeElement(element);
+        return new SafeElement(element, this.canAccess);
     }
     createAnchorElement(href: string): SafeElement {
         const anchor = document.createElement('a');
@@ -414,7 +429,7 @@ class SafeDocument extends SafeElement {
             console.warn(`Invalid URL provided for anchor element: ${href}. Setting href to '#' instead.`);
             anchor.setAttribute('href', '#');
         }
-        return new SafeElement(anchor);
+        return new SafeElement(anchor, this.canAccess);
     }
 }
 
@@ -526,21 +541,22 @@ class EmbeddingIndex {
 class SafeMutationObserver {
     #observer: MutationObserver;
     __classType = 'REMOTE_REQUIRED' as const;
-    constructor(callback: SafeMutationCallback) {
+    constructor(callback: SafeMutationCallback, canAccess: () => boolean) {
         this.#observer = new MutationObserver((mutations) => {
+            if (!canAccess()) return
             const safeMutations: SafeMutationRecordObject[] = mutations.flatMap(mutation => {
                 const target = mutation.target.nodeType === Node.ELEMENT_NODE
                     ? mutation.target
                     : mutation.target.parentElement;
-                if(!target){
+                if(!target || isPermissionControl(target)){
                     return [];
                 }
 
                 const elementMapHelper = (nodeList: NodeList): SafeElement[] => {
                     const elements: SafeElement[] = [];
                     nodeList.forEach(node => {
-                        if(node instanceof HTMLElement) {
-                            elements.push(new SafeElement(node));
+                        if(node instanceof HTMLElement && !isPermissionControl(node)) {
+                            elements.push(new SafeElement(node, canAccess));
                         }
                     })
                     return elements;
@@ -548,7 +564,7 @@ class SafeMutationObserver {
 
                 return [{
                     type: mutation.type,
-                    target: new SafeElement(target as HTMLElement),
+                    target: new SafeElement(target as HTMLElement, canAccess),
                     addedNodes: elementMapHelper(mutation.addedNodes),
                     removedNodes: elementMapHelper(mutation.removedNodes)
 
@@ -709,10 +725,26 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
 
     const oldApis = getV2PluginAPIs();
     const getPluginScriptHash = createPluginScriptHashGetter(plugin.script, hasher)
+    let scriptHash: string
     const getPermission = async (permission: PluginPermission) => {
-        return requestPluginPermission(plugin.name, await getPluginScriptHash(), permission, () =>
+        scriptHash ??= await getPluginScriptHash()
+        return requestPluginPermission(plugin.name, scriptHash, permission, () =>
             askPluginPermission(permissionConsentTexts[permission]().replace("{}", () => plugin.name))
         )
+    }
+    const canAccessDOM = () => isActiveGrant(permissionSessionCache.get(scriptHash, 'mainDom'))
+
+    // Keep registration and removal keyed by the original function. Recheck
+    // on delivery, since a plugin can stay loaded longer than its grant.
+    const guardedCallbacks = new WeakMap<Function, (...args: any[]) => any>()
+    function guardReplacer(callback: Function) {
+        if (!guardedCallbacks.has(callback)) {
+            guardedCallbacks.set(callback, async (...args) => {
+                if (!(await getPermission('replacer'))) return args[0]
+                return callback(...args)
+            })
+        }
+        return guardedCallbacks.get(callback)
     }
     const withoutFieldFilteredKeys = (newDb: any, apiName: string) => {
         const { db, dropped } = dropFieldFilteredKeys(newDb)
@@ -814,20 +846,22 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             if(!conf){
                 return;
             }
-            oldApis.addRisuReplacer(name, func as any);
-            addPluginUnloadCallback(plugin.name, () => oldApis.removeRisuReplacer(name, func as any));
+            const guarded = guardReplacer(func)
+            oldApis.addRisuReplacer(name, guarded);
+            addPluginUnloadCallback(plugin.name, () => oldApis.removeRisuReplacer(name, guarded));
         },
-        removeRisuReplacer: oldApis.removeRisuReplacer,
+        removeRisuReplacer: (name: string, func: Function) => oldApis.removeRisuReplacer(name, guardedCallbacks.get(func)),
         addRisuChatListener: async (mode:'output', func:Function) => {
             //permission check, lets use same as replacer
             const conf = await getPermission('replacer');
             if(!conf){
                 return;
             }
-            oldApis.addRisuChatListener(mode, func as any);
-            addPluginUnloadCallback(plugin.name, () => oldApis.removeRisuChatListener(mode, func as any));
+            const guarded = guardReplacer(func)
+            oldApis.addRisuChatListener(mode, guarded);
+            addPluginUnloadCallback(plugin.name, () => oldApis.removeRisuChatListener(mode, guarded));
         },
-        removeRisuChatListener: oldApis.removeRisuChatListener,
+        removeRisuChatListener: (mode: string, func: Function) => oldApis.removeRisuChatListener(mode, guardedCallbacks.get(func)),
         setDatabaseLite: withDbWrite((newDb: any) => {
             newDb = withoutFieldFilteredKeys(newDb, 'setDatabaseLite');
             if(newDb && Object.hasOwn(newDb, 'plugins')){
@@ -1139,7 +1173,7 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             if(!conf){
                 return null;
             }
-            return new SafeDocument(document);
+            return new SafeDocument(document, canAccessDOM);
         },
         registerSetting: (
             name:string,
@@ -1187,7 +1221,7 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             const id = v4();
             bodyIntercepterStore.push({
                 id,
-                callback
+                callback: guardReplacer(callback)
             })
             addPluginUnloadCallback(plugin.name, () => {
                 const index = bodyIntercepterStore.findIndex(item => item.id === id);
@@ -1336,7 +1370,7 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             console.log(`[RisuAI Plugin: ${plugin.name}] ${message}`);
         },
         createMutationObserver(callback: SafeMutationCallback): SafeMutationObserver {
-            const observer = new SafeMutationObserver(callback)
+            const observer = new SafeMutationObserver(callback, canAccessDOM)
             addPluginUnloadCallback(plugin.name, () => {
                 observer.disconnect()
             })

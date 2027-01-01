@@ -1344,12 +1344,14 @@ interface RisuaiPluginAPI {
     // ========== DOM Access ==========
 
     /**
-     * Gets the root document for safe DOM access
-     * @returns Promise resolving to SafeDocument for the main Risuai document
+     * Gets the root document for safe DOM access. When mainDom expires, existing
+     * handles can no longer access the DOM. Call this method again to request access.
+     * @returns SafeDocument for the main Risuai document, or null if permission was denied
      *
      * @example
      * ```typescript
      * const doc = await risuai.getRootDocument();
+     * if (!doc) return;
      * const element = await doc.querySelector('.chat-container');
      * ```
      */

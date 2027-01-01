@@ -1236,6 +1236,8 @@ Users can grant a permission until the page reloads, for 1, 3, 7, or 30 days, fo
 
 Grants apply to the exact plugin script on this device. Changing the script requires a separate grant. Reloading the plugin alone preserves the current decision. The next permission request or protected API call after expiry asks again, so handle a declined request even if an earlier call succeeded.
 
+Registered chat hooks check permission before receiving more data. When `mainDom` expires, DOM events and mutation notifications pause, and operations on existing element handles can fail. Call `getRootDocument()` again to request renewed access.
+
 `'dbWrite'` is requested automatically by `setDatabase`, `setDatabaseLite`, `patchDatabase`, `setCharacter`, `setCharacterToIndex` and `setChatToIndex`. If the user declines, the write is skipped.
 
 ### Fetch Logs

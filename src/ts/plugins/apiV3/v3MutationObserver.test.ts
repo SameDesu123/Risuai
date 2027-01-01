@@ -83,6 +83,9 @@ vi.mock('./pluginPermissionPrompt', () => ({
     askPluginPermission: vi.fn(async () => 'reload'),
 }))
 
+import { askPluginPermission } from './pluginPermissionPrompt'
+import { pluginV2 } from '../plugins.svelte'
+import { bodyIntercepterStore } from 'src/ts/stores.svelte'
 import { executePluginV3, getV3PluginInstance } from './v3.svelte'
 
 const waitForMutationDelivery = () => new Promise<void>((resolve) => {
@@ -274,5 +277,83 @@ describe('V3 SafeMutationObserver', () => {
             added: [],
             removed: [],
         })
+    })
+})
+
+describe('V3 permission expiry on existing plugin instances', () => {
+    afterEach(() => {
+        vi.restoreAllMocks()
+        document.body.innerHTML = ''
+    })
+
+    it('stops existing DOM handles and passive listeners without prompting on each event', async () => {
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
+        const prompt = vi.mocked(askPluginPermission).mockClear().mockResolvedValueOnce('day')
+        document.body.innerHTML = '<div id="observed"></div>'
+        await executePluginV3({ ...plugin, name: 'dom-expiry', script: 'dom-expiry' })
+        const api = hostState.apiFactory
+        const root = await api.getRootDocument()
+        const dialog = document.createElement('dialog')
+        dialog.setAttribute('data-risu-permission-prompt', '')
+        dialog.innerHTML = '<button>Allow</button>'
+        document.body.appendChild(dialog)
+        expect(root.querySelector('dialog button')).toBeNull()
+        expect(root.querySelectorAll('button').length()).toBe(0)
+        const element = root.querySelector('#observed')
+        const clicked = vi.fn()
+        const observed = vi.fn()
+        const observer = api.createMutationObserver(observed)
+        observer.observe(element, { childList: true })
+        await element.addEventListener('click', clicked)
+        const target = document.getElementById('observed')!
+        target.click()
+        target.textContent = 'before'
+        await waitForMutationDelivery()
+        expect(element.textContent()).toBe('before')
+        expect(clicked).toHaveBeenCalledOnce()
+        expect(observed).toHaveBeenCalledOnce()
+        clock.mockReturnValue(1_800_000_000_000 + 86_400_000)
+        target.click()
+        target.textContent = 'after'
+        await waitForMutationDelivery()
+        expect(clicked).toHaveBeenCalledOnce()
+        expect(observed).toHaveBeenCalledOnce()
+        expect(() => element.textContent()).toThrow(/expired/)
+        expect(() => root.querySelector('#observed')).toThrow(/expired/)
+        expect(prompt).toHaveBeenCalledOnce()
+        prompt.mockResolvedValueOnce(false)
+        expect(await api.getRootDocument()).toBeNull()
+        expect(prompt).toHaveBeenCalledTimes(2)
+        observer.disconnect()
+    })
+
+    it('rechecks chat hooks after expiry and preserves the original content when denied', async () => {
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
+        const prompt = vi.mocked(askPluginPermission).mockClear().mockResolvedValueOnce('day')
+        await executePluginV3({ ...plugin, name: 'chat-expiry', script: 'chat-expiry' })
+        const api = hostState.apiFactory
+        expect(await api.requestPluginPermission('replacer')).toBe(true)
+        const change = vi.fn(() => 'changed')
+        const listen = vi.fn()
+        await api.addRisuReplacer('afterRequest', change)
+        await api.addRisuChatListener('output', listen)
+        const { id } = await api.registerBodyIntercepter(change)
+        const replace = [...pluginV2.replacerafterRequest][0]
+        expect(await replace('original', 'model')).toBe('changed')
+        expect(prompt).toHaveBeenCalledOnce()
+        clock.mockReturnValue(1_800_000_000_000 + 86_400_000)
+        prompt.mockResolvedValueOnce(false)
+        expect(await replace('original', 'model')).toBe('original')
+        expect(await bodyIntercepterStore[0].callback('body', 'model')).toBe('body')
+        await [...pluginV2.chatOutput][0]({} as any)
+        expect(listen).not.toHaveBeenCalled()
+        expect(change).toHaveBeenCalledOnce()
+        expect(prompt).toHaveBeenCalledTimes(2)
+        api.removeRisuReplacer('afterRequest', change)
+        api.removeRisuChatListener('output', listen)
+        api.unregisterBodyIntercepter(id)
+        expect(pluginV2.replacerafterRequest.size).toBe(0)
+        expect(pluginV2.chatOutput.size).toBe(0)
+        expect(bodyIntercepterStore).toHaveLength(0)
     })
 })
