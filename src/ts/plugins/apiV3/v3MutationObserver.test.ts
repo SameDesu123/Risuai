@@ -284,8 +284,69 @@ describe('V3 SafeMutationObserver', () => {
 
 describe('V3 permission expiry on existing plugin instances', () => {
     afterEach(() => {
+        vi.useRealTimers()
         vi.restoreAllMocks()
         document.body.innerHTML = ''
+    })
+
+    it('removes only the revoked plugin’s UI and preserves nested app and other plugin nodes', async () => {
+        const script = 'owned-dom'
+        const hash = await hasher(new TextEncoder().encode(script))
+        document.body.innerHTML = '<main><button>App</button></main>'
+        const button = document.querySelector('button')
+        await executePluginV3({ ...plugin, name: script, script })
+        const root = await hostState.apiFactory.getRootDocument()
+        const main = root.querySelector('main')
+        const panel = root.createElement('div')
+        panel.setInnerHTML('Plugin text')
+        panel.appendChild(root.createElement('span'))
+        main.appendChild(panel)
+        main.appendChild(panel.cloneNode(true))
+        const appButton = root.querySelector('button')
+        appButton.setTextContent('App label')
+        panel.appendChild(appButton)
+        panel.appendChild(root.createAnchorElement('https://example.org'))
+        root.querySelector('span').setOuterHTML('<b>Label</b> and text')
+
+        await executePluginV3({ ...plugin, name: 'other-dom', script: 'other-dom' })
+        const other = await hostState.apiFactory.getRootDocument()
+        const item = other.createElement('div')
+        item.setTextContent('Other plugin')
+        other.querySelector('main div').appendChild(item)
+
+        const revoke = changePluginPermission(hash, 'mainDom', 'revoke')
+        expect(document.querySelector('main')?.innerHTML).toBe('<button>App label</button><div>Other plugin</div>')
+        expect(document.querySelector('button')).toBe(button)
+        expect(item.textContent()).toBe('Other plugin')
+        expect(() => panel.remove()).not.toThrow()
+        expect(() => main.removeChild(panel)).not.toThrow()
+        expect(() => main.remove()).toThrow(/expired/)
+        await revoke
+    })
+
+    it('cleans up idle plugin UI only at the latest deadline and cancels timers on unload', async () => {
+        const script = 'idle-expiry'
+        const hash = await hasher(new TextEncoder().encode(script))
+        await executePluginV3({ ...plugin, name: script, script })
+        const root = await hostState.apiFactory.getRootDocument()
+        const body = root.querySelector('body')
+        const panel = root.createElement('div')
+        panel.setClassName('plugin-panel')
+        body.appendChild(panel)
+        vi.useFakeTimers()
+        await changePluginPermission(hash, 'mainDom', 'day')
+        await changePluginPermission(hash, 'mainDom', 'thirtyDays')
+        vi.advanceTimersByTime(30 * 86_400_000 - 1)
+        expect(document.querySelector('.plugin-panel')).toBeTruthy()
+        vi.advanceTimersByTime(1)
+        expect(document.querySelector('.plugin-panel')).toBeNull()
+        expect(() => body.remove()).toThrow(/expired/)
+        await changePluginPermission(hash, 'mainDom', 'day')
+        body.appendChild(panel)
+        getV3PluginInstance(script)!.dom.dispose()
+        expect(document.querySelector('.plugin-panel')).toBeNull()
+        expect(vi.getTimerCount()).toBe(0)
+        expect(() => body.remove()).toThrow(/expired/)
     })
 
     it('stops existing DOM handles and passive listeners without prompting on each event', async () => {

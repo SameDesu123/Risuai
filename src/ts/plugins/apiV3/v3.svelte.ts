@@ -1,8 +1,8 @@
 import { allowedDbKeys, customProviderStore, getV2PluginAPIs, handlePluginInstallViaPlugin, pluginV2, type PluginV2ProviderArgument, type PluginV2ProviderOptions, type PluginV2ProviderResult, type RisuPlugin } from "../plugins.svelte";
 import { SandboxHost } from "./factory";
 import { createPluginScriptHashGetter, runWithPluginPermission, type PluginPermission } from "./pluginPermissionCache";
-import { permissionSessionCache, requestPluginPermission } from "./pluginPermissionStore";
-import { isActiveGrant } from "./pluginPermissionDuration";
+import { requestPluginPermission } from "./pluginPermissionStore";
+import { PluginDom } from "./pluginDom";
 import { askPluginPermission } from "./pluginPermissionPrompt";
 import { applyDatabasePatch, assertDbFieldFilter, dropFieldFilteredKeys, FIELD_FILTERED_KEYS_TAG, patchReadsDatabase, projectDbValue, type DbFieldFilter, type DbPath } from "./databaseFieldAccess";
 import { getDatabase } from "src/ts/storage/database.svelte";
@@ -83,14 +83,14 @@ class SafeElement {
     // Previously returned document and child handles must respect the same
     // deadline as getRootDocument, without prompting on background DOM reads.
     get #element() {
-        if (!this.canAccess()) throw new Error("Plugin mainDom permission expired")
+        if (!this.dom.canAccess()) throw new Error("Plugin mainDom permission expired")
         return this.#node
     }
 
     #eventTarget: EventTarget;  // Differs from #element for SafeDocument
     __classType = 'REMOTE_REQUIRED' as const;
 
-    constructor(element: HTMLElement, protected readonly canAccess: () => boolean, eventTarget?: EventTarget) {
+    constructor(element: HTMLElement, protected readonly dom: PluginDom, eventTarget?: EventTarget) {
         if(element.getAttribute('freezed')){
             throw new Error("This element cannot be accessed by SafeELement")
         }
@@ -103,6 +103,7 @@ class SafeElement {
     }
 
     public removeChild(child: SafeElement) {
+        if (this.dom.alreadyRemoved(child.#node)) return;
         this.#element.removeChild(child.#element);
     }
 
@@ -116,7 +117,8 @@ class SafeElement {
 
     public cloneNode(deep: boolean = false): SafeElement {
         const cloned = this.#element.cloneNode(deep);
-        return new SafeElement(cloned as HTMLElement, this.canAccess);
+        this.dom.track(cloned);
+        return new SafeElement(cloned as HTMLElement, this.dom);
     }
 
     public prepend(child: SafeElement) {
@@ -124,6 +126,8 @@ class SafeElement {
     }
 
     public remove() {
+        // A plugin's own unload callback may run after host cleanup.
+        if (this.dom.alreadyRemoved(this.#node)) return;
         this.#element.remove();
     }
 
@@ -136,11 +140,15 @@ class SafeElement {
     }
 
     public setTextContent(value: string) {
-        this.#element.textContent = value;
+        const element = this.#element;
+        element.textContent = value;
+        this.dom.trackText(element);
     }
 
     public setInnerText(value: string) {
-        this.#element.innerText = value;
+        const element = this.#element;
+        element.innerText = value;
+        this.dom.trackText(element);
     }
 
 
@@ -193,14 +201,14 @@ class SafeElement {
         const children: SafeElement[] = [];
         this.#element.childNodes.forEach(node => {
             if(node instanceof HTMLElement && !isPermissionControl(node)) {
-                children.push(new SafeElement(node, this.canAccess));
+                children.push(new SafeElement(node, this.dom));
             }
         });
         return new SafeClassArray<SafeElement>(children);
     }
     public getParent(): SafeElement | null {
         if(this.#element.parentElement) {
-            return new SafeElement(this.#element.parentElement, this.canAccess);
+            return new SafeElement(this.#element.parentElement, this.dom);
         }
         return null;
     }
@@ -233,7 +241,7 @@ class SafeElement {
         const elements: SafeElement[] = [];
         nodeList.forEach(node => {
             if(node instanceof HTMLElement && !isPermissionControl(node)) {
-                elements.push(new SafeElement(node, this.canAccess));
+                elements.push(new SafeElement(node, this.dom));
             }
         });
         return new SafeClassArray<SafeElement>(elements);
@@ -243,12 +251,12 @@ class SafeElement {
         const first = root.querySelector(selector);
         if (!first) return null;
         if (first instanceof HTMLElement && !isPermissionControl(first)) {
-            return new SafeElement(first, this.canAccess);
+            return new SafeElement(first, this.dom);
         }
         // Keep the common case fast, but skip hidden matches just as querySelectorAll does.
         for (const element of root.querySelectorAll(selector)) {
             if (element instanceof HTMLElement && !isPermissionControl(element)) {
-                return new SafeElement(element, this.canAccess);
+                return new SafeElement(element, this.dom);
             }
         }
         return null;
@@ -268,11 +276,21 @@ class SafeElement {
     }
     public setInnerHTML(value: string) {
         const san = DOMPurify.sanitize(value);
-        this.#element.innerHTML = san;
+        const element = this.#element;
+        element.innerHTML = san;
+        element.childNodes.forEach(node => this.dom.track(node));
     }
     public setOuterHTML(value: string) {
         const san = DOMPurify.sanitize(value);
-        this.#element.outerHTML = san;
+        const element = this.#element;
+        const { parentNode, previousSibling, nextSibling } = element;
+        element.outerHTML = san;
+        if (!parentNode) return;
+        let node = previousSibling ? previousSibling.nextSibling : parentNode.firstChild;
+        while (node && node !== nextSibling) {
+            this.dom.track(node);
+            node = node.nextSibling;
+        }
     }
     public scrollIntoView(options?: boolean | ScrollIntoViewOptions) {
         this.#element.scrollIntoView(options);
@@ -280,7 +298,7 @@ class SafeElement {
     #eventIdMap = new Map<string, TrackedEventListener>()
 
     public async addEventListener(type:string, listener: (event: any) => void, options?: boolean | AddEventListenerOptions):Promise<string> {
-        if (!this.canAccess()) throw new Error("Plugin mainDom permission expired")
+        if (!this.dom.canAccess()) throw new Error("Plugin mainDom permission expired")
         const realOptions = typeof options === 'boolean' ? { capture: options } : options || {};
 
         //allowed with unlimited
@@ -351,7 +369,7 @@ class SafeElement {
 
         if(allowedDocumentEventListeners.includes(type)){
             const modifiedListener = (event: any) => {
-                if (this.canAccess() && !isPermissionControl(event.target)) listener(trimEvent(event))
+                if (this.dom.canAccess() && !isPermissionControl(event.target)) listener(trimEvent(event))
             }
             const tracked: TrackedEventListener = {
                 eventTarget: this.#eventTarget,
@@ -366,13 +384,13 @@ class SafeElement {
         }
         else if(allowedDelayedEventListeners.includes(type)){
             const modifiedListener = (event: any) => {
-                if (!this.canAccess() || isPermissionControl(event.target)) return
+                if (!this.dom.canAccess() || isPermissionControl(event.target)) return
                 let delay = 0;
                 try {
                     delay = (crypto.getRandomValues(new Uint32Array(1))[0] / 100) % 100; //0-99 ms              
                 } catch (error) {}
                 setTimeout(() => {
-                    if (this.canAccess()) listener(trimEvent(event));
+                    if (this.dom.canAccess()) listener(trimEvent(event));
                 }, delay);
             }
             const tracked: TrackedEventListener = {
@@ -410,9 +428,9 @@ class SafeElement {
 
 class SafeDocument extends SafeElement {
     __classType = 'REMOTE_REQUIRED' as const;
-    constructor(document: Document, canAccess: () => boolean) {
+    constructor(document: Document, dom: PluginDom) {
         // document-level events (including viewport scroll) are bound to the Document
-        super(document.documentElement, canAccess, document);
+        super(document.documentElement, dom, document);
     }
     createElement(tagName: string): SafeElement {
         if(!tagWhitelist.includes(tagName.toLowerCase())) {
@@ -423,7 +441,8 @@ class SafeDocument extends SafeElement {
             console.warn(`<a> can be created but href attribute cannot be set directly for security reasons. Use .createAnchorElement(href: string) to create safe anchor elements.`);
         }
         const element = document.createElement(tagName);
-        return new SafeElement(element, this.canAccess);
+        this.dom.track(element);
+        return new SafeElement(element, this.dom);
     }
     createAnchorElement(href: string): SafeElement {
         const anchor = document.createElement('a');
@@ -437,7 +456,8 @@ class SafeDocument extends SafeElement {
             console.warn(`Invalid URL provided for anchor element: ${href}. Setting href to '#' instead.`);
             anchor.setAttribute('href', '#');
         }
-        return new SafeElement(anchor, this.canAccess);
+        this.dom.track(anchor);
+        return new SafeElement(anchor, this.dom);
     }
 }
 
@@ -549,9 +569,9 @@ class EmbeddingIndex {
 class SafeMutationObserver {
     #observer: MutationObserver;
     __classType = 'REMOTE_REQUIRED' as const;
-    constructor(callback: SafeMutationCallback, canAccess: () => boolean) {
+    constructor(callback: SafeMutationCallback, dom: PluginDom) {
         this.#observer = new MutationObserver((mutations) => {
-            if (!canAccess()) return
+            if (!dom.canAccess()) return
             const safeMutations: SafeMutationRecordObject[] = mutations.flatMap(mutation => {
                 const target = mutation.target.nodeType === Node.ELEMENT_NODE
                     ? mutation.target
@@ -564,7 +584,7 @@ class SafeMutationObserver {
                     const elements: SafeElement[] = [];
                     nodeList.forEach(node => {
                         if(node instanceof HTMLElement && !isPermissionControl(node)) {
-                            elements.push(new SafeElement(node, canAccess));
+                            elements.push(new SafeElement(node, dom));
                         }
                     })
                     return elements;
@@ -572,7 +592,7 @@ class SafeMutationObserver {
 
                 return [{
                     type: mutation.type,
-                    target: new SafeElement(target as HTMLElement, canAccess),
+                    target: new SafeElement(target as HTMLElement, dom),
                     addedNodes: elementMapHelper(mutation.addedNodes),
                     removedNodes: elementMapHelper(mutation.removedNodes)
 
@@ -669,6 +689,8 @@ const unloadV3Plugin = async (pluginName: string) => {
         instance?.host?.terminate();        
     } catch (error) {
         console.error(`Error terminating plugin ${pluginName}:`, error);
+    } finally {
+        instance?.dom.dispose();
     }
 }
 
@@ -729,7 +751,7 @@ const patchReadOnlyPaths: DbPath[] = [
     ['pluginCustomStorage', PLUGIN_STORAGE_LEGACY_MAP_KEY],
 ]
 
-const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
+const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin, dom: PluginDom) => {
 
     const oldApis = getV2PluginAPIs();
     const getPluginScriptHash = createPluginScriptHashGetter(plugin.script, hasher)
@@ -740,7 +762,6 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             askPluginPermission(permissionConsentTexts[permission]().replace("{}", () => plugin.name))
         )
     }
-    const canAccessDOM = () => isActiveGrant(permissionSessionCache.get(scriptHash, 'mainDom'))
 
     // Keep registration and removal keyed by the original function. Recheck
     // on delivery, since a plugin can stay loaded longer than its grant.
@@ -1181,7 +1202,8 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             if(!conf){
                 return null;
             }
-            return new SafeDocument(document, canAccessDOM);
+            dom.bind(scriptHash);
+            return new SafeDocument(document, dom);
         },
         registerSetting: (
             name:string,
@@ -1378,7 +1400,7 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             console.log(`[RisuAI Plugin: ${plugin.name}] ${message}`);
         },
         createMutationObserver(callback: SafeMutationCallback): SafeMutationObserver {
-            const observer = new SafeMutationObserver(callback, canAccessDOM)
+            const observer = new SafeMutationObserver(callback, dom)
             addPluginUnloadCallback(plugin.name, () => {
                 observer.disconnect()
             })
@@ -1637,6 +1659,7 @@ const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
 type V3PluginInstance = {
     name: string;
     host: SandboxHost;
+    dom: PluginDom;
 }
 
 const v3PluginInstances: V3PluginInstance[] = [];
@@ -1667,9 +1690,11 @@ export async function executePluginV3(plugin:RisuPlugin){
     const iframe = document.createElement('iframe');
     iframe.style.display = "none";
     document.body.appendChild(iframe);
-    const host = new SandboxHost(makeRisuaiAPIV3(iframe, plugin));
+    const dom = new PluginDom();
+    const host = new SandboxHost(makeRisuaiAPIV3(iframe, plugin, dom));
     v3PluginInstances.push({
         name: plugin.name,
+        dom,
         host
     });
     host.run(iframe, plugin.script);

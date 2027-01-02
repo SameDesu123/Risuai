@@ -1238,7 +1238,7 @@ Grants apply to the exact plugin script on this device. Changing the script requ
 
 In Settings → Permissions, users can change a grant's duration or revoke access for the installed script. A new duration starts when the change is applied. Revocation clears the saved grant and blocks further requests until the page reloads. After that, the plugin must ask again.
 
-Registered chat hooks check permission before receiving more data. When `mainDom` expires, DOM events and mutation notifications pause, and operations on existing element handles can fail. Call `getRootDocument()` again to request renewed access.
+Registered chat hooks check permission before receiving more data. When `mainDom` expires or is revoked, DOM events and mutation notifications pause, and operations on existing element handles can fail. Risuai removes nodes created by the plugin from the main document. This does not undo changes to existing app elements, such as edits to their styles. Call `getRootDocument()` again to request renewed access and recreate any removed UI.
 
 `'dbWrite'` is requested automatically by `setDatabase`, `setDatabaseLite`, `patchDatabase`, `setCharacter`, `setCharacterToIndex` and `setChatToIndex`. If the user declines, the write is skipped.
 
