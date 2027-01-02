@@ -301,6 +301,11 @@ describe('V3 permission expiry on existing plugin instances', () => {
         document.body.appendChild(dialog)
         expect(root.querySelector('dialog button')).toBeNull()
         expect(root.querySelectorAll('button').length()).toBe(0)
+        const button = document.createElement('button')
+        button.textContent = 'App action'
+        document.body.appendChild(button)
+        expect(root.querySelector('button').textContent()).toBe('App action')
+        expect(root.querySelectorAll('button').length()).toBe(1)
         const element = root.querySelector('#observed')
         const clicked = vi.fn()
         const observed = vi.fn()

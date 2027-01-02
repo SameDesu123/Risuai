@@ -239,9 +239,17 @@ class SafeElement {
         return new SafeClassArray<SafeElement>(elements);
     }
     public querySelector(selector: string): SafeElement | null {
-        const element = this.#element.querySelector(selector);
-        if(element instanceof HTMLElement && !isPermissionControl(element)) {
-            return new SafeElement(element, this.canAccess);
+        const root = this.#element;
+        const first = root.querySelector(selector);
+        if (!first) return null;
+        if (first instanceof HTMLElement && !isPermissionControl(first)) {
+            return new SafeElement(first, this.canAccess);
+        }
+        // Keep the common case fast, but skip hidden matches just as querySelectorAll does.
+        for (const element of root.querySelectorAll(selector)) {
+            if (element instanceof HTMLElement && !isPermissionControl(element)) {
+                return new SafeElement(element, this.canAccess);
+            }
         }
         return null;
     }
