@@ -10,7 +10,7 @@ afterEach(async () => {
     page = undefined
 })
 
-it('focuses the 30-day selection, waits for a deliberate click and returns the selected duration', async () => {
+it('focuses the heading, defaults to 30 days and waits for a deliberate click', async () => {
     const answer = vi.fn()
     page = mount(PluginPermissionPrompt, { target: document.body, props: { message: 'Example', answer } })
     await tick()
@@ -18,7 +18,7 @@ it('focuses the 30-day selection, waits for a deliberate click and returns the s
     const select = dialog.querySelector('select')!
     const allow = dialog.querySelectorAll('button')[1]
     expect(dialog.open).toBe(true)
-    expect(document.activeElement).toBe(select)
+    expect(document.activeElement).toBe(dialog.querySelector('h2'))
     expect(select.options.length).toBe(7)
     expect(select.value).toBe('thirtyDays')
     expect(allow.disabled).toBe(true)
@@ -28,6 +28,27 @@ it('focuses the 30-day selection, waits for a deliberate click and returns the s
     expect(answer).not.toHaveBeenCalled()
     allow.click()
     expect(answer).toHaveBeenCalledWith('threeMonths')
+})
+
+it('keeps keyboard input inside the dialog without preventing native selection or dismissal', async () => {
+    page = mount(PluginPermissionPrompt, { target: document.body, props: { message: 'Example', answer: vi.fn() } })
+    await tick()
+    const editor = vi.fn()
+    window.addEventListener('keydown', editor)
+    window.addEventListener('keyup', editor)
+    try {
+        const select = document.querySelector('dialog select')!
+        for (const key of ['ArrowDown', 'Delete', 'Escape']) {
+            for (const type of ['keydown', 'keyup']) {
+                const event = new KeyboardEvent(type, { key, bubbles: true, cancelable: true })
+                expect(select.dispatchEvent(event)).toBe(true)
+            }
+        }
+        expect(editor).not.toHaveBeenCalled()
+    } finally {
+        window.removeEventListener('keydown', editor)
+        window.removeEventListener('keyup', editor)
+    }
 })
 
 it('treats dialog dismissal as denial', async () => {

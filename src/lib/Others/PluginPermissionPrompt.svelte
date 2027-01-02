@@ -13,6 +13,7 @@
     const labels = language.pluginPermissions
     const id = $props.id()
     let dialog: HTMLDialogElement
+    let heading: HTMLHeadingElement
     let select: HTMLSelectElement
     let canAllow = $state(false)
 
@@ -24,7 +25,8 @@
     onMount(() => {
         select.value = 'thirtyDays'
         dialog.showModal()
-        select.focus()
+        // Keystrokes meant for the chat must not change the duration by type-ahead.
+        heading.focus()
         // A double click on the previous dialog must not approve the next one.
         const timer = setTimeout(() => canAllow = true, 500)
         return () => clearTimeout(timer)
@@ -36,10 +38,12 @@
     data-risu-permission-prompt
     aria-labelledby={id}
     aria-describedby={id + '-description'}
+    onkeydown={event => event.stopPropagation()}
+    onkeyup={event => event.stopPropagation()}
     onclose={() => answer(false)}
     class="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto overscroll-contain rounded-md border border-darkborderc bg-darkbg p-5 text-textcolor shadow-lg backdrop:bg-black/50"
 >
-    <h2 {id} class="flex items-center gap-2 text-lg font-bold">
+    <h2 {id} bind:this={heading} tabindex="-1" class="flex items-center gap-2 text-lg font-bold">
         <ShieldCheckIcon size={22} class="shrink-0" />
         {labels.request}
     </h2>
