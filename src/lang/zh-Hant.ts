@@ -810,6 +810,8 @@ export const languageChineseTraditional = {
         durationHint: "新的授權期限從套用變更時開始。",
         revokeHint: "這會清除已儲存的授權，並在重新載入前封鎖存取。重新載入後，外掛可以再次要求權限。",
         saveError: "無法儲存變更，請再試一次。",
+        grantSaveError: "無法儲存此權限。所選期限結束或重新載入頁面時，授權將失效，以較早者為準。",
+        revokeSaveError: "目前已封鎖存取，但重新載入後可能會恢復已儲存的權限。請再次嘗試撤銷。",
         durations: {
             reload: "直到重新載入",
             day: "1 天",

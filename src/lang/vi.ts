@@ -660,6 +660,8 @@ export const languageVietnamese = {
         durationHint: "Thời hạn mới bắt đầu khi bạn áp dụng thay đổi.",
         revokeHint: "Quyền đã lưu sẽ bị xóa và quyền truy cập bị chặn cho đến khi tải lại trang. Sau đó, plugin có thể yêu cầu cấp quyền lại.",
         saveError: "Không thể lưu thay đổi. Vui lòng thử lại.",
+        grantSaveError: "Không thể lưu quyền. Quyền sẽ hết hiệu lực khi hết thời hạn đã chọn hoặc khi tải lại trang, tùy điều kiện nào đến trước.",
+        revokeSaveError: "Quyền truy cập hiện đã bị chặn, nhưng quyền đã lưu có thể được khôi phục khi tải lại trang. Vui lòng thử thu hồi lại.",
         durations: {
             reload: "Đến khi tải lại",
             day: "1 ngày",

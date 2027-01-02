@@ -1,4 +1,6 @@
 import localforage from 'localforage'
+import { SvelteMap } from 'svelte/reactivity'
+import { writable } from 'svelte/store'
 import {
     getPluginPermissionKey,
     pluginPermissions,
@@ -39,6 +41,23 @@ async function readGrant(name: string, key: string, permission: PluginPermission
 }
 
 const pending = new Map<string, Promise<boolean>>()
+const unsaved = new SvelteMap<string, 'grant' | 'revoke'>()
+export const grantSaveWarning = writable<{ name: string, permission: PluginPermission } | null>(null)
+
+export function unsavedPermissionChange(scriptHash: string, permission: PluginPermission) {
+    return unsaved.get(getPluginPermissionKey(scriptHash, permission))
+}
+
+async function persistDecision(key: string, decision: PluginPermissionDecision) {
+    // Older clients only know the original key. Retire it even when shortening
+    // a permanent grant. The name-based timestamp may belong to another script.
+    await permissionForage.removeItem(key)
+    if (decision === false || decision === 'reload') {
+        await permissionForage.removeItem(grantKey(key))
+    } else {
+        await permissionForage.setItem(grantKey(key), decision)
+    }
+}
 
 function trackDecision(key: string, work: Promise<boolean>) {
     const result = work.finally(() => {
@@ -54,23 +73,27 @@ export async function changePluginPermission(scriptHash: string, permission: Plu
     const key = getPluginPermissionKey(scriptHash, permission)
     const previous = pending.get(key)
     const decision = change === 'revoke' ? false : grantUntil(change, Date.now())
+    // Existing DOM handles read the cache directly, even during storage I/O.
+    if (decision === false) permissionSessionCache.set(scriptHash, permission, false)
 
     async function save() {
-        // Finish any write already in progress before applying the user's edit.
         if (previous) await previous.catch(() => false)
-        if (decision === false || decision === 'reload') {
-            // Remove the fallback first. The name-based timestamp can belong
-            // to another script and cannot grant access on its own.
-            await permissionForage.removeItem(key)
-            await permissionForage.removeItem(grantKey(key))
-        } else {
-            await permissionForage.setItem(grantKey(key), decision)
+        try {
+            await persistDecision(key, decision)
+        } catch (error) {
+            if (decision === false) unsaved.set(key, 'revoke')
+            throw error
         }
+        if (pending.get(key) !== result) return false
+        unsaved.delete(key)
         permissionSessionCache.set(scriptHash, permission, decision)
         return decision !== false
     }
 
-    await trackDecision(key, save())
+    // Surface storage errors to settings. Concurrent plugin calls must fail closed.
+    const write = save()
+    const result = trackDecision(key, write.catch(() => false))
+    await write
 }
 
 export function requestPluginPermission(
@@ -97,9 +120,19 @@ export function requestPluginPermission(
         if (pending.get(key) !== result) return false
         const decision = duration === false ? false : grantUntil(duration, Date.now())
         if (decision !== false && decision !== 'reload') {
-            await permissionForage.setItem(grantKey(key), decision)
+            try {
+                await persistDecision(key, decision)
+            } catch {
+                if (pending.get(key) !== result) return false
+                // Keep the original deadline even if the page stays open for days.
+                permissionSessionCache.set(scriptHash, permission, decision === 'always' ? 'reload' : decision)
+                unsaved.set(key, 'grant')
+                grantSaveWarning.set({ name, permission })
+                return isActiveGrant(decision)
+            }
             if (pending.get(key) !== result) return false
         }
+        unsaved.delete(key)
         permissionSessionCache.set(scriptHash, permission, decision)
         return decision !== false
     }

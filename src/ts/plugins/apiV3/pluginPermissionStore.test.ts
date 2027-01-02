@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { get } from 'svelte/store'
 import {
     changePluginPermission,
+    grantSaveWarning,
     listPluginPermissions,
     permissionSessionCache,
     readSavedPluginGrants,
     requestPluginPermission,
+    unsavedPermissionChange,
 } from './pluginPermissionStore'
 
 const { store, setItem } = vi.hoisted(() => {
@@ -25,11 +28,36 @@ vi.mock('localforage', () => ({
 const day = 86_400_000
 afterEach(() => {
     store.clear()
+    grantSaveWarning.set(null)
     setItem.mockClear()
     vi.useRealTimers()
 })
 
 describe('plugin permission grants', () => {
+    it('keeps a failed approval in memory only until its original deadline', async () => {
+        vi.useFakeTimers()
+        const now = Date.now()
+        setItem.mockRejectedValueOnce(new Error('Quota'))
+        const prompt = vi.fn(async () => 'day' as const)
+        const request = () => requestPluginPermission('Example', 'quota', 'db', prompt)
+        expect(await request()).toBe(true)
+        expect(get(grantSaveWarning)).toEqual({ name: 'Example', permission: 'db' })
+        expect(unsavedPermissionChange('quota', 'db')).toBe('grant')
+        vi.setSystemTime(now + day - 1)
+        expect(await request()).toBe(true)
+        expect(prompt).toHaveBeenCalledOnce()
+        vi.setSystemTime(now + day)
+        expect(await request()).toBe(true)
+        expect(prompt).toHaveBeenCalledTimes(2)
+        expect(unsavedPermissionChange('quota', 'db')).toBeUndefined()
+    })
+
+    it('limits an unsaved permanent approval to this page', async () => {
+        setItem.mockRejectedValueOnce(new Error('Quota'))
+        expect(await requestPluginPermission('Example', 'quota', 'dbWrite', async () => 'always')).toBe(true)
+        expect(permissionSessionCache.get('quota', 'dbWrite')).toBe('reload')
+    })
+
     it('reads legacy grants without mutating them or starting a fresh period', async () => {
         vi.useFakeTimers()
         const now = Date.now()
@@ -112,6 +140,29 @@ describe('plugin permission grants', () => {
 })
 
 describe('permission changes in settings', () => {
+    it('retires legacy permanent approvals when shortening a grant', async () => {
+        store.set('short_mainDom', true)
+        await changePluginPermission('short', 'mainDom', 'day')
+        expect(store.has('short_mainDom')).toBe(false)
+        expect(store.get('v2:short_mainDom')).toEqual(expect.any(Number))
+    })
+
+    it('blocks access immediately even if deleting the saved grant fails', async () => {
+        permissionSessionCache.set('blocked', 'mainDom', 'always')
+        const remove = vi.spyOn(store, 'delete').mockImplementationOnce(() => { throw new Error('Locked') })
+        const save = changePluginPermission('blocked', 'mainDom', 'revoke')
+        expect(permissionSessionCache.get('blocked', 'mainDom')).toBe(false)
+        const request = () => requestPluginPermission('Example', 'blocked', 'mainDom', async () => 'always')
+        const concurrent = request()
+        await expect(save).rejects.toThrow('Locked')
+        remove.mockRestore()
+        expect(await concurrent).toBe(false)
+        expect(await request()).toBe(false)
+        expect(unsavedPermissionChange('blocked', 'mainDom')).toBe('revoke')
+        await changePluginPermission('blocked', 'mainDom', 'revoke')
+        expect(unsavedPermissionChange('blocked', 'mainDom')).toBeUndefined()
+    })
+
     it('replaces the deadline from now, including for previously denied and expired grants', async () => {
         vi.useFakeTimers()
         const now = Date.now()

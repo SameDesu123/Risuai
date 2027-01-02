@@ -689,6 +689,8 @@ export const languageKorean = {
         durationHint: "새 허용 기간은 적용한 시점부터 시작됩니다.",
         revokeHint: "저장된 허용을 지우고 새로고침 전까지 접근을 차단합니다. 새로고침 후에는 플러그인이 다시 권한을 요청할 수 있습니다.",
         saveError: "변경 사항을 저장하지 못했습니다. 다시 시도해 주세요.",
+        grantSaveError: "권한을 저장하지 못했습니다. 선택한 기간이 끝나거나 새로고침하면 허용이 해제됩니다.",
+        revokeSaveError: "현재 접근은 차단했지만 새로고침하면 저장된 권한이 복원될 수 있습니다. 다시 철회해 주세요.",
         durations: {
             reload: "새로고침 전까지",
             day: "1일",

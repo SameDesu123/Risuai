@@ -659,6 +659,8 @@ export const languageChinese = {
         durationHint: "新的授权期限从应用更改时开始。",
         revokeHint: "这将清除已保存的授权并阻止访问，直到重新加载。重新加载后，插件可以再次请求权限。",
         saveError: "无法保存更改，请重试。",
+        grantSaveError: "无法保存此权限。所选期限结束或重新加载页面时，授权将失效，以较早者为准。",
+        revokeSaveError: "目前已阻止访问，但重新加载后可能会恢复已保存的权限。请再次尝试撤销。",
         durations: {
             reload: "直到重新加载",
             day: "1 天",

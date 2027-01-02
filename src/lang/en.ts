@@ -835,6 +835,8 @@ export const languageEnglish = {
         durationHint: "The new duration starts when you apply the change.",
         revokeHint: "This removes the saved approval and blocks access until reload. The plugin can then ask again.",
         saveError: "Couldn’t save this change. Please try again.",
+        grantSaveError: "Couldn’t save this permission. Access ends at the selected expiry or when you reload, whichever comes first.",
+        revokeSaveError: "Access is blocked for now, but the saved permission may return on reload. Try revoking it again.",
         durations: {
             reload: "Until reload",
             day: "1 day",

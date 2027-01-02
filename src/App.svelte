@@ -5,6 +5,7 @@
     import ChatScreen from './lib/ChatScreens/ChatScreen.svelte';
     import PluginPermissionPrompt from './lib/Others/PluginPermissionPrompt.svelte';
     import { pluginPermissionPrompt } from './ts/plugins/apiV3/pluginPermissionPrompt';
+    import { grantSaveWarning } from './ts/plugins/apiV3/pluginPermissionStore';
     import AlertComp from './lib/Others/AlertComp.svelte';
     import RealmPopUp from './lib/UI/Realm/RealmPopUp.svelte';
     import GridChars from './lib/Others/GridCatalog.svelte';
@@ -273,6 +274,15 @@
             <PluginPermissionPrompt message={$pluginPermissionPrompt.message} answer={$pluginPermissionPrompt.answer} />
         {/if}
     {/key}
+    {#if $grantSaveWarning}
+        <div data-risu-permission-prompt role="alert" class="fixed inset-x-4 bottom-4 z-[1000] mx-auto flex max-w-lg items-center gap-3 rounded-md border border-darkborderc bg-darkbg p-4 text-sm text-textcolor shadow-lg">
+            <p class="min-w-0 grow wrap-anywhere">
+                <bdi>{$grantSaveWarning.name}</bdi> · {language.pluginPermissions.names[$grantSaveWarning.permission]}
+                <br />{language.pluginPermissions.grantSaveError}
+            </p>
+            <button class="shrink-0 rounded-control bg-darkbutton p-2" onclick={() => grantSaveWarning.set(null)}>{language.close}</button>
+        </div>
+    {/if}
     {#if $showRealmInfoStore}
         <RealmPopUp bind:openedData={$showRealmInfoStore} />
     {/if}

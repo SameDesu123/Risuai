@@ -2,7 +2,7 @@
     import { language } from 'src/lang'
     import type { PluginPermission } from 'src/ts/plugins/apiV3/pluginPermissionCache'
     import { isActiveGrant, permissionDurations, type PluginPermissionDecision } from 'src/ts/plugins/apiV3/pluginPermissionDuration'
-    import { changePluginPermission, type PermissionChange } from 'src/ts/plugins/apiV3/pluginPermissionStore'
+    import { changePluginPermission, unsavedPermissionChange, type PermissionChange } from 'src/ts/plugins/apiV3/pluginPermissionStore'
     import Button from 'src/lib/UI/GUI/Button.svelte'
 
     let { hash, permission, decision }: {
@@ -14,6 +14,8 @@
     const id = $props.id()
     let now = $state(Date.now())
     let active = $derived(isActiveGrant(decision, now))
+    const unsaved = $derived(unsavedPermissionChange(hash, permission))
+    const canRevoke = $derived(active || unsaved === 'revoke')
     let select: HTMLSelectElement
     let revokeButton = $state<HTMLButtonElement>()
     let choice = $state<PermissionChange | ''>('')
@@ -42,7 +44,7 @@
     }
 
     $effect(() => {
-        if (!active && choice === 'revoke') choice = ''
+        if (!saving && !canRevoke && choice === 'revoke') choice = ''
     })
 
     // Only schedule a display update while settings are open. Long grants
@@ -91,7 +93,7 @@
                 {/each}
             </optgroup>
         </select>
-        {#if active}
+        {#if canRevoke}
             <button
                 type="button"
                 bind:this={revokeButton}
@@ -120,9 +122,14 @@
                     {choice === 'revoke' ? labels.revoke : language.apply}
                 </Button>
             </div>
-            {#if failed}
+            {#if failed && choice !== 'revoke'}
                 <p role="alert" class="w-full text-sm text-draculared">{labels.saveError}</p>
             {/if}
+        </dd>
+    {/if}
+    {#if unsaved === 'revoke' || (unsaved === 'grant' && active)}
+        <dd role="alert" class="col-span-full text-sm text-draculared">
+            {unsaved === 'revoke' ? labels.revokeSaveError : labels.grantSaveError}
         </dd>
     {/if}
 </div>

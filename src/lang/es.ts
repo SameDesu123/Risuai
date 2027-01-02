@@ -660,6 +660,8 @@ export const languageSpanish = {
         durationHint: "El nuevo plazo comienza al aplicar el cambio.",
         revokeHint: "Se elimina el permiso guardado y se bloquea el acceso hasta que se recargue la página. Después, el plugin podrá volver a solicitarlo.",
         saveError: "No se pudo guardar el cambio. Vuelve a intentarlo.",
+        grantSaveError: "No se pudo guardar el permiso. Caducará al finalizar el plazo elegido o al recargar la página, lo que ocurra primero.",
+        revokeSaveError: "El acceso está bloqueado por ahora, pero el permiso guardado podría restablecerse al recargar la página. Intenta revocarlo de nuevo.",
         durations: {
             reload: "Hasta que se recargue la página",
             day: "1 día",

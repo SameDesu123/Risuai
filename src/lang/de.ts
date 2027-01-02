@@ -659,6 +659,8 @@ export const languageGerman = {
         durationHint: "Die neue Dauer beginnt mit dem Anwenden der Änderung.",
         revokeHint: "Die gespeicherte Erlaubnis wird gelöscht und der Zugriff bis zum Neuladen gesperrt. Danach kann das Plugin erneut fragen.",
         saveError: "Die Änderung konnte nicht gespeichert werden. Versuche es erneut.",
+        grantSaveError: "Die Berechtigung konnte nicht gespeichert werden. Sie endet beim Neuladen oder bei Ablauf der gewählten Dauer, je nachdem, was zuerst eintritt.",
+        revokeSaveError: "Der Zugriff ist vorerst gesperrt. Beim Neuladen kann die gespeicherte Berechtigung wieder gelten. Versuche erneut, sie zu widerrufen.",
         durations: {
             reload: "Bis zum Neuladen",
             day: "1 Tag",
